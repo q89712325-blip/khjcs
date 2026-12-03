@@ -6,7 +6,7 @@
 const DB = 'https://assd-35054-default-rtdb.asia-southeast1.firebasedatabase.app';
 const BASE = DB + '/gate/rooms/';
 const L = root.TDLogic;
-const { TYPES, ENEMY, TOWER, posAt } = L;
+const { TYPES, ENEMY, TOWER } = L;
 const EK = Object.keys(ENEMY), PH = ['prep', 'countdown', 'wave', 'break', 'won', 'lost'], ST = ['build', 'upgrade', 'ready'];
 const KINDS = ['arrow', 'ball', 'bolt', 'blob', 'gust'], SK = L.SKILLS;
 const STALE = 3 * 3600 * 1000;   // 3시간 지난 방은 새 방으로 다시 씀
@@ -162,7 +162,7 @@ function apply(g, s, now) {
     t.bt = a[8]; t.btMax = a[9]; t.tgt = a[10]; t.owner = a[11]; t.kills = a[12]; t.ang = a[13]; t.spent = a[14]; t.earned = a[15];
     t.pend = a[16] >= 0 || a[17] >= 0 || a[18] ? { lv: a[16] > 0 ? a[16] : undefined, evo: a[17] >= 0 ? a[17] : undefined, et: a[18] || undefined } : null;
     t.cd = a[19]; t._s = null;
-    list.push(t); g.occ.set(t.r * L.COLS + t.c, t);
+    list.push(t); g.occ.set(t.r * g.map.COLS + t.c, t);
   }
   for (const t of old.values()) t.dead = true;
   g.towers = list;
@@ -171,7 +171,7 @@ function apply(g, s, now) {
   for (const a of s.E || []) {
     let e = oe.get(a[0]);
     const D = ENEMY[EK[a[1]]];
-    if (!e) { e = { id: a[0], type: EK[a[1]], boss: !!D.boss, size: D.size, wob: (a[0] * 2.399) % 6.28, dist: a[2], vd: D.spd * .8, td: a[2], tt: now, max: 1000, x: 0, y: 0, dx: 0, dy: 1, pd: 0, bd: 0 }; posAt(e.dist, e); }
+    if (!e) { e = { id: a[0], type: EK[a[1]], boss: !!D.boss, size: D.size, wob: (a[0] * 2.399) % 6.28, dist: a[2], vd: D.spd * .8 * (g.mp ? L.CFG.mpSpd : 1), td: a[2], tt: now, max: 1000, x: 0, y: 0, dx: 0, dy: 1, pd: 0, bd: 0 }; g.map.posAt(e.dist, e); }
     else { const dt = (now - e.tt) / 1000; if (dt > .05) { const v = (a[2] - e.td) / dt; e.vd = Math.max(0, e.vd * .5 + v * .5); } e.td = a[2]; e.tt = now; }
     e.hp = a[3]; const f = a[4];
     e.slow = f & 1 ? .3 : 0; e.bt = f & 2 ? 1 : 0; e.iceT = f & 4 ? 1 : 0; e.stun = f & 8 ? 1 : 0; e.hitT = f & 16 ? .12 : 0; e.pn = a[5];
@@ -193,7 +193,7 @@ function tick(g, dt, sp) {
   for (const e of g.enemies) {
     const ahead = e.td + e.vd * Math.min(.4, (now - e.tt) / 1000) * sp;
     e.dist += (ahead - e.dist) * Math.min(1, dt * 10);
-    posAt(Math.max(0, e.dist), e);
+    g.map.posAt(Math.max(0, e.dist), e);
     if (e.hitT > 0) e.hitT -= dt;
   }
   for (const p of g.projs) {

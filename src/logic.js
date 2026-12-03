@@ -19,6 +19,7 @@ const CFG = {
   maxWind: 4,                   // 적 하나당 바람탑에 날려가는 최대 횟수
   windBossSlow: .3,             // 보스는 못 날리는 대신 1초 동안 느리게
   endlessGrowth: 1.14,          // 무한 모드 31웨이브부터 웨이브마다 추가 체력 배수
+  mpSpd: 1.2,                   // 협동 큰 맵: 길이 길어서 적이 조금 더 빠름
 };
 
 // ===== 난이도 (적 체력·속도 배율, 맵·타워는 그대로) =====
@@ -167,43 +168,49 @@ const GLOBAL = {
 };
 const TARGETS = ['선두', '약한 적', '강한 적'];
 
-// ===== 길 계산 =====
-const PATH = (function () {
-  const pts = PATH_PTS.map(([c, r]) => ({ x: c + .5, y: r + .5 }));
+// ===== 길 계산 (맵마다 따로) =====
+function makeMap(cols, rows, pts0, decor) {
+  const pts = pts0.map(([c, r]) => ({ x: c + .5, y: r + .5 }));
   const segs = []; let L = 0;
   for (let i = 0; i < pts.length - 1; i++) {
     const a = pts[i], b = pts[i + 1], len = Math.hypot(b.x - a.x, b.y - a.y);
     segs.push({ a, b, len, s: L }); L += len;
   }
   const cells = new Set();
-  for (let i = 0; i < PATH_PTS.length - 1; i++) {
-    let [c, r] = PATH_PTS[i]; const [c2, r2] = PATH_PTS[i + 1];
+  for (let i = 0; i < pts0.length - 1; i++) {
+    let [c, r] = pts0[i]; const [c2, r2] = pts0[i + 1];
     const dc = Math.sign(c2 - c), dr = Math.sign(r2 - r);
     for (;;) {
-      if (r >= 0 && r < ROWS && c >= 0 && c < COLS) cells.add(r * COLS + c);
+      if (r >= 0 && r < rows && c >= 0 && c < cols) cells.add(r * cols + c);
       if (c === c2 && r === r2) break; c += dc; r += dr;
     }
   }
-  return { pts, segs, len: L, cells };
-})();
-const DECOR_SET = new Set(DECOR.map(([c, r]) => r * COLS + c));
-// 지을 수 있는 칸: 길 바로 옆(대각선 포함) 빈 칸만
-const BUILDABLE = new Set();
-for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++) {
-  const k = r * COLS + c; if (PATH.cells.has(k) || DECOR_SET.has(k)) continue;
-  let adj = false;
-  for (let dr = -1; dr <= 1; dr++) for (let dc = -1; dc <= 1; dc++) {
-    const rr = r + dr, cc = c + dc; if (rr >= 0 && rr < ROWS && cc >= 0 && cc < COLS && PATH.cells.has(rr * COLS + cc)) adj = true;
+  const PATH = { pts, segs, len: L, cells };
+  const DECOR_SET = new Set(decor.map(([c, r]) => r * cols + c));
+  // 지을 수 있는 칸: 길 바로 옆(대각선 포함) 빈 칸만
+  const BUILDABLE = new Set();
+  for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
+    const k = r * cols + c; if (cells.has(k) || DECOR_SET.has(k)) continue;
+    let adj = false;
+    for (let dr = -1; dr <= 1; dr++) for (let dc = -1; dc <= 1; dc++) {
+      const rr = r + dr, cc = c + dc; if (rr >= 0 && rr < rows && cc >= 0 && cc < cols && cells.has(rr * cols + cc)) adj = true;
+    }
+    if (adj) BUILDABLE.add(k);
   }
-  if (adj) BUILDABLE.add(k);
-}
-
-function posAt(d, out) {
-  for (const s of PATH.segs) {
-    if (d <= s.s + s.len) { const f = (d - s.s) / s.len; out.x = s.a.x + (s.b.x - s.a.x) * f; out.y = s.a.y + (s.b.y - s.a.y) * f; out.dx = Math.sign(s.b.x - s.a.x); out.dy = Math.sign(s.b.y - s.a.y); return out; }
+  function posAt(d, out) {
+    for (const s of segs) {
+      if (d <= s.s + s.len) { const f = (d - s.s) / s.len; out.x = s.a.x + (s.b.x - s.a.x) * f; out.y = s.a.y + (s.b.y - s.a.y) * f; out.dx = Math.sign(s.b.x - s.a.x); out.dy = Math.sign(s.b.y - s.a.y); return out; }
+    }
+    const p = pts[pts.length - 1]; out.x = p.x; out.y = p.y; return out;
   }
-  const p = PATH.pts[PATH.pts.length - 1]; out.x = p.x; out.y = p.y; return out;
+  return { COLS: cols, ROWS: rows, PATH, DECOR: decor, DECOR_SET, BUILDABLE, posAt };
 }
+const MAP = makeMap(COLS, ROWS, PATH_PTS, DECOR);
+const { PATH, DECOR_SET, BUILDABLE, posAt } = MAP;
+// 협동 무한 전용 큰 맵 (가로 2배, 세로 약 2배): 왼쪽으로 내려갔다가 오른쪽으로 올라와 오른쪽 위 성문으로
+const BIG_PTS = [[3,-1],[3,3],[10,3],[10,6],[3,6],[3,10],[10,10],[10,13],[3,13],[3,17],[10,17],[10,20],[3,20],[3,24],[20,24],[20,20],[14,20],[14,17],[20,17],[20,13],[14,13],[14,10],[20,10],[20,6],[14,6],[14,3],[21,3],[21,-1]];
+const BIG_DECOR = [[0,0,'tree'],[12,0,'rock'],[23,1,'tree'],[12,8,'tree'],[6,8,'rock'],[17,8,'tree'],[0,12,'rock'],[12,15,'rock'],[6,15,'tree'],[17,15,'tree'],[23,14,'tree'],[6,22,'tree'],[12,22,'tree'],[17,22,'rock'],[0,27,'tree'],[6,27,'rock'],[11,27,'tree'],[17,27,'rock'],[23,27,'tree'],[0,20,'tree']];
+const BIG = makeMap(24, 28, BIG_PTS, BIG_DECOR);
 
 function waveGroups(w) {
   const G = [];
@@ -260,12 +267,15 @@ function mulberry32(a) { return function () { a |= 0; a = a + 0x6D2B79F5 | 0; le
 function createGame(seed, diff, opts) {
   if (!DIFF[diff]) diff = 'normal';
   const DF = DIFF[diff];
+  // 협동(두 폰)은 큰 맵: 아래 이름들이 이 판의 맵을 가리킨다
+  const M = opts && opts.mp ? BIG : MAP;
+  const { COLS, ROWS, PATH, BUILDABLE, posAt } = M;
   const rnd = mulberry32(seed == null ? (Date.now() & 0x7fffffff) : seed);
   const g = {
     t: 0, gold: CFG.startGold, lives: CFG.startLives, wave: 0, phase: 'prep', timer: 0, waveTime: 0,
     towers: [], enemies: [], projs: [], sq: [], sqi: 0, events: [],
     nid: 1, occ: new Map(), kills: 0, leakLog: {}, rnd,
-    diff, endless: !!DF.endless, maxWave: DF.endless ? Infinity : CFG.maxWave,
+    diff, endless: !!DF.endless, maxWave: DF.endless ? Infinity : CFG.maxWave, map: M,
   };
   // 플레이어별 골드·강화·스킬 (혼자 하기는 1명, 두 폰 협동은 2명: 0=방장, 1=친구)
   const np = opts && opts.mp ? 2 : 1;
@@ -399,11 +409,18 @@ function createGame(seed, diff, opts) {
     }
   }
 
+  // 협동은 한 웨이브에 몹 2배 (간격은 절반, 보스는 2.5초 간격)
+  g.waveInfo = w => {
+    const wi = waveInfo(w); if (!g.mp) return wi;
+    const groups = wi.groups.map(q => ({ t: q.t, n: q.n * 2 }));
+    return { w, groups, boss: wi.boss, count: wi.count * 2 };
+  };
   function startWave(w) {
     g.wave = w; g.phase = 'wave'; g.waveTime = 0; g.sq = []; g.sqi = 0;
     let t = 0;
-    for (const grp of waveGroups(w)) {
-      for (let i = 0; i < grp.n; i++) { g.sq.push({ at: t, type: grp.t }); t += GAP[grp.t]; }
+    for (const grp of (g.mp ? g.waveInfo(w).groups : waveGroups(w))) {
+      const gap = g.mp ? (ENEMY[grp.t].boss ? 2.5 : GAP[grp.t] / 2) : GAP[grp.t];
+      for (let i = 0; i < grp.n; i++) { g.sq.push({ at: t, type: grp.t }); t += gap; }
       t += 1.5;
     }
     ev('wave', { w, boss: w % 5 === 0 });
@@ -411,7 +428,7 @@ function createGame(seed, diff, opts) {
   function spawn(type) {
     const D = ENEMY[type], w = g.wave;
     const hp = CFG.hpBase * Math.pow(CFG.hpGrowth, w - 1) * D.hp * dMul(DF.hp, w) * (w > 30 ? Math.pow(CFG.endlessGrowth, w - 30) : 1);
-    const e = { id: g.nid++, type, hp, max: hp, armor: D.armor, spd: D.spd * dMul(DF.spd, w), vuln: 0, vulnT: 0, iceT: 0, kn: 0, wk: 0, simm: 0, dist: 0, x: 0, y: 0, dx: 0, dy: 1,
+    const e = { id: g.nid++, type, hp, max: hp, armor: D.armor, spd: D.spd * dMul(DF.spd, w) * (g.mp ? CFG.mpSpd : 1), vuln: 0, vulnT: 0, iceT: 0, kn: 0, wk: 0, simm: 0, dist: 0, x: 0, y: 0, dx: 0, dy: 1,
       slow: 0, slowT: 0, stun: 0, pn: 0, pd: 0, pt: 0, bd: 0, bt: 0, lives: D.lives, boss: !!D.boss, size: D.size,
       bounty: D.gold * CFG.goldBase * Math.pow(CFG.goldGrowth, w - 1), wob: rnd() * 6.28, hitT: 0 };
     posAt(0, e); g.enemies.push(e);
@@ -638,6 +655,6 @@ function createGame(seed, diff, opts) {
   return g;
 }
 
-const API = { STEP, COLS, ROWS, CFG, DIFF, DIFFS, SKILL, SKILLS, ENEMY, TOWER, TYPES, UPG, EVO, GLOBAL, TARGETS, PATH, DECOR, DECOR_SET, BUILDABLE, posAt, waveInfo, statsOf, createGame };
+const API = { STEP, MAP, BIG, COLS, ROWS, CFG, DIFF, DIFFS, SKILL, SKILLS, ENEMY, TOWER, TYPES, UPG, EVO, GLOBAL, TARGETS, PATH, DECOR, DECOR_SET, BUILDABLE, posAt, waveInfo, statsOf, createGame };
 root.TDLogic = API;
 })(typeof window !== 'undefined' ? window : globalThis);

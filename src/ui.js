@@ -2,7 +2,9 @@
 (function () {
 'use strict';
 const L = window.TDLogic;
-const { COLS, ROWS, STEP, TOWER, TYPES, EVO, GLOBAL, ENEMY, TARGETS, PATH, DECOR, CFG, DIFF, DIFFS, SKILL, SKILLS } = L;
+const { STEP, TOWER, TYPES, EVO, GLOBAL, ENEMY, TARGETS, CFG, DIFF, DIFFS, SKILL, SKILLS } = L;
+// 지금 판의 맵 (혼자 하기는 기본 맵, 협동은 큰 맵). big: 화면을 끌어서 움직이는 큰 맵
+let { COLS, ROWS, PATH, DECOR, BUILDABLE } = L.MAP, big = false;
 const $ = id => document.getElementById(id);
 const cv = $('cv'), ctx = cv.getContext('2d'), stage = $('stage');
 const infoEl = $('info'), cmdEl = $('cmd'), tipEl = $('tip'), popEl = $('pop');
@@ -15,11 +17,13 @@ let net = null, me = 0, mpGid = 0, mpN = 0, outEv = [], snapT = 0, autoPaused = 
 const OWN_COL = ['#42a5f5', '#ffa726'], OWN_NAME = ['방장', '친구'];
 const my = () => g.pl[me];
 const isGuest = () => !!net && net.role === 'guest';
-let ts = 32, ox = 0, oy = 0, dpr = 1, W = 0, H = 0, bg = null, hudH = 0;
+let ts = 32, ox = 0, oy = 0, dpr = 1, W = 0, H = 0, bg = null, mapBg = null, hudH = 0;
+// 카메라: 화면 왼쪽 위에 보이는 칸 좌표 (혼자 하기는 항상 0)
+let camX = 0, camY = 0;
 let fx = [], texts = [], flashT = 0, shakeT = 0;
 let sellArm = 0, infoTip = null, infoTipT = 0, toastMsg = null, toastT = 0;
 let cmdSig = '', btns = [];
-const X = x => ox + x * ts, Y = y => oy + y * ts;
+const X = x => ox + (x - camX) * ts, Y = y => oy + (y - camY) * ts;
 const MAX_FX = 90, MAX_TXT = 45;
 let diff = 'normal', aimSkill = null;
 
@@ -119,6 +123,7 @@ function newGame(d) {
   banner(`${DIFF[diff].icon} ${DIFF[diff].name} · 타워를 지어 보세요!`, '첫 타워가 완성되면 3초 뒤 1웨이브 시작', false, 3.5);
 }
 function resetView() {
+  setMap();
   aimSkill = null;
   sel = null; buildType = null; ghost = null; fx = []; texts = []; paused = false; speed = 1; acc = 0;
   $('bPause').classList.remove('on'); $('bSpeed').textContent = '1x'; $('bSpeed').classList.remove('on');
@@ -126,6 +131,28 @@ function resetView() {
   cmdSig = ''; popSig = ''; autoPaused = false; waitMsg = '';
   $('bPause').textContent = '⏸'; $('oBtn').disabled = false;
 }
+
+// 판이 바뀌면 그 판의 맵으로 (맵이 바뀌면 배경을 다시 그림)
+function setMap() {
+  const M = g.map || L.MAP;
+  if (M.PATH !== PATH) { ({ COLS, ROWS, PATH, DECOR, BUILDABLE } = M); mapBg = null; mmBg = null; }
+  big = M !== L.MAP;
+  bg = null; layout();
+  // 처음 보는 곳: 방장은 왼쪽(입구), 친구는 오른쪽(성문)
+  camX = big && me === 1 ? 1e9 : -1e9; camY = -1e9; clampCam();
+}
+const viewW = () => (W - ox) / ts, viewH = () => (H - oy) / ts;
+function clampCam() {
+  if (!big) { camX = 0; camY = 0; return; }
+  const vw = viewW(), vh = viewH(), mx = .6, myT = 1.6, myB = .8;
+  camX = COLS + 2 * mx <= vw ? (COLS - vw) / 2 : Math.max(-mx, Math.min(COLS + mx - vw, camX));
+  camY = ROWS + myT + myB <= vh ? (ROWS - vh) / 2 : Math.max(-myT, Math.min(ROWS + myB - vh, camY));
+  popPos = '';
+}
+// 지금 화면 한가운데 칸 좌표 (가운데 글자 띄울 때)
+const midX = () => (W / 2 - ox) / ts + camX, midY = () => ((H + hudH) / 2 - oy) / ts + camY;
+// 화면에 보이는지 (큰 맵에서 안 보이는 것은 그리지 않음)
+const onView = (x, y, m) => !big || (x > camX - m && x < camX + viewW() + m && y > camY - m && y < camY + viewH() + m);
 
 // ---------- 화면 크기 ----------
 // 상단 바(hud)는 맵 위에 겹쳐 뜬다. 맵은 상단 바 바로 아래부터 그린다(칸을 가리지 않게).
@@ -136,10 +163,12 @@ function layout() {
   W = r.width; H = r.height; hudH = hh;
   dpr = Math.min(window.devicePixelRatio || 1, 2);
   cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
-  ts = Math.max(8, Math.min(W / COLS, (H - hudH) / (ROWS + 0.3)));
-  ox = (W - COLS * ts) / 2;
-  oy = hudH + (H - hudH - ROWS * ts) / 2;
-  sprites = {};
+  // 칸 크기는 기본 맵(12×16)이 화면에 꼭 맞는 크기. 큰 맵도 같은 크기로 그리고 끌어서 봄
+  ts = Math.max(8, Math.min(W / L.COLS, (H - hudH) / (L.ROWS + 0.3)));
+  if (big) { ox = 0; oy = hudH; }
+  else { ox = (W - COLS * ts) / 2; oy = hudH + (H - hudH - ROWS * ts) / 2; }
+  sprites = {}; mapBg = null; mmBg = null;
+  clampCam();
   drawBg();
   placeSkills();
   popSig = '';
@@ -147,16 +176,21 @@ function layout() {
 // 스킬 3개: 맵 오른쪽 위 구석 (0~1줄 오른쪽은 길도 없고 탑도 못 짓는 빈 풀밭)
 function placeSkills() {
   const sz = Math.round(Math.min(56, Math.max(38, ts * 1.22))), gap = 4;
-  skEl.style.left = Math.round(X(COLS) - 3 * sz - 2 * gap - 3) + 'px';
-  skEl.style.top = Math.round(Y(0) + 3) + 'px';
+  // 큰 맵은 화면이 움직이므로 화면 오른쪽 위에 고정
+  const x0 = big ? W - 3 * sz - 2 * gap - 6 : ox + COLS * ts - 3 * sz - 2 * gap - 3, y0 = big ? hudH + 4 : oy + 3;
+  skEl.style.left = Math.round(x0) + 'px';
+  skEl.style.top = Math.round(y0) + 'px';
   skEl.style.setProperty('--sk', sz + 'px');
-  skRect = { x: X(COLS) - 3 * sz - 2 * gap - 3, y: Y(0) + 3, w: 3 * sz + 2 * gap, h: sz };
+  skRect = { x: x0, y: y0, w: 3 * sz + 2 * gap, h: sz };
 }
 let skRect = null;
 
 // 작은 결정적 난수 (배경 무늬 고정용)
 function hash(a, b) { let h = (a * 374761393 + b * 668265263) | 0; h = (h ^ (h >>> 13)) * 1274126177; return ((h ^ (h >>> 16)) >>> 0) / 4294967296; }
 
+// 배경은 두 장: 화면 크기 숲(bg) + 맵 그림(mapBg, 맵 둘레 여유 포함). 큰 맵은 mapBg를 카메라만큼 옮겨 그림
+const MX = 1, MY = 1.5;
+let mmBg = null;
 function drawBg() {
   bg = document.createElement('canvas'); bg.width = cv.width; bg.height = cv.height;
   const b = bg.getContext('2d'); b.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -167,12 +201,18 @@ function drawBg() {
     b.fillStyle = hash(i, 3) < .5 ? '#234520' : '#1a3317';
     b.beginPath(); b.arc(x, y, ts * (.3 + hash(i, 4) * .5), 0, 7); b.fill();
   }
+}
+function drawMapBg() {
+  mapBg = document.createElement('canvas');
+  mapBg.width = Math.ceil((COLS + MX * 2) * ts * dpr); mapBg.height = Math.ceil((ROWS + MY * 2) * ts * dpr);
+  const b = mapBg.getContext('2d'); b.setTransform(dpr, 0, 0, dpr, 0, 0);
+  const X = x => (x + MX) * ts, Y = y => (y + MY) * ts;
   // 맵 테두리
   b.fillStyle = '#0d1a0b'; b.fillRect(X(0) - 4, Y(0) - 4, COLS * ts + 8, ROWS * ts + 8);
   for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++) {
     const k = r * COLS + c, x = X(c), y = Y(r);
     if (PATH.cells.has(k)) continue;
-    const can = L.BUILDABLE.has(k);
+    const can = BUILDABLE.has(k);
     b.fillStyle = can ? ((r + c) % 2 ? '#5f9e3f' : '#67a845') : ((r + c) % 2 ? '#3e6e2c' : '#437531');
     b.fillRect(x, y, ts + .5, ts + .5);
     // 풀 무늬
@@ -195,7 +235,6 @@ function drawBg() {
     b.fillStyle = 'rgba(120,85,45,.35)';
     for (let i = 0; i < 4; i++) { b.beginPath(); b.arc(X(c) + hash(k, i + 20) * ts, Y(r) + hash(k, i + 30) * ts, ts * .04 + hash(k, i) * ts * .04, 0, 7); b.fill(); }
   }
-  // 꺾이는 지점 표시 (희미하게)
   // 장식
   for (const [c, r, kind] of DECOR) {
     const x = X(c + .5), y = Y(r + .5);
@@ -208,17 +247,50 @@ function drawBg() {
       b.fillStyle = '#8d8d8d'; b.beginPath(); b.ellipse(x - ts * .06, y, ts * .26, ts * .17, 0, 0, 7); b.fill();
     }
   }
-  // 입구(차원문)와 성문
+  // 입구(차원문)와 성문 (성문이 맵 위쪽이면 뒤집어서 그림)
   const sp = PATH.pts[0], gp = PATH.pts[PATH.pts.length - 1];
   const sx = X(sp.x), sy = Y(0) + ts * .02;
   const grd = b.createRadialGradient(sx, sy, 2, sx, sy, ts * .6);
   grd.addColorStop(0, '#e1bee7'); grd.addColorStop(.5, '#7b1fa2'); grd.addColorStop(1, 'rgba(40,0,60,0)');
   b.fillStyle = grd; b.beginPath(); b.ellipse(sx, sy, ts * .55, ts * .32, 0, 0, 7); b.fill();
-  const gx = X(gp.x), gy = Y(ROWS) - ts * .08;
-  b.fillStyle = '#757575'; b.fillRect(gx - ts * .75, gy - ts * .45, ts * 1.5, ts * .75);
-  b.fillStyle = '#9e9e9e'; for (let i = 0; i < 4; i++) b.fillRect(gx - ts * .75 + i * ts * .42, gy - ts * .62, ts * .24, ts * .2);
-  b.fillStyle = '#4e342e'; b.beginPath(); b.moveTo(gx - ts * .3, gy + ts * .3); b.lineTo(gx - ts * .3, gy - ts * .1); b.arc(gx, gy - ts * .1, ts * .3, Math.PI, 0); b.lineTo(gx + ts * .3, gy + ts * .3); b.fill();
+  const up = gp.y < 0, gx = X(gp.x), gy = up ? Y(0) + ts * .08 : Y(ROWS) - ts * .08;
+  b.save(); b.translate(gx, gy); if (up) b.scale(1, -1);
+  b.fillStyle = '#757575'; b.fillRect(-ts * .75, -ts * .45, ts * 1.5, ts * .75);
+  b.fillStyle = '#9e9e9e'; for (let i = 0; i < 4; i++) b.fillRect(-ts * .75 + i * ts * .42, -ts * .62, ts * .24, ts * .2);
+  b.fillStyle = '#4e342e'; b.beginPath(); b.moveTo(-ts * .3, ts * .3); b.lineTo(-ts * .3, -ts * .1); b.arc(0, -ts * .1, ts * .3, Math.PI, 0); b.lineTo(ts * .3, ts * .3); b.fill();
+  b.restore();
 }
+// 미니맵 바탕 (길·지을 칸) — 큰 맵에서만
+function mmRect() {
+  const w = Math.round(Math.min(W * .3, 124, (H - hudH) * .26 * COLS / ROWS)), h = Math.round(w * ROWS / COLS);
+  return { x: 6, y: H - h - 6, w, h, s: w / COLS };
+}
+function drawMmBg() {
+  const R = mmRect();
+  mmBg = document.createElement('canvas'); mmBg.width = Math.ceil(R.w * dpr); mmBg.height = Math.ceil(R.h * dpr);
+  const b = mmBg.getContext('2d'); b.setTransform(dpr, 0, 0, dpr, 0, 0);
+  b.fillStyle = 'rgba(20,40,16,.88)'; b.fillRect(0, 0, R.w, R.h);
+  b.fillStyle = 'rgba(120,180,80,.35)';
+  for (const k of BUILDABLE) b.fillRect((k % COLS) * R.s, ((k / COLS) | 0) * R.s, R.s, R.s);
+  b.strokeStyle = '#c9a46a'; b.lineWidth = Math.max(2, R.s * .8); b.lineJoin = 'miter'; b.beginPath();
+  PATH.pts.forEach((p, i) => { const x = Math.max(0, Math.min(R.w, p.x * R.s)), y = Math.max(0, Math.min(R.h, p.y * R.s)); i ? b.lineTo(x, y) : b.moveTo(x, y); }); b.stroke();
+}
+// 미니맵: 몹(빨강), 탑(주인 색), 내 화면(흰 네모). 누르거나 끌면 그곳으로 이동
+function drawMinimap() {
+  if (!big) return;
+  const R = mmRect();
+  if (!mmBg) drawMmBg();
+  ctx.drawImage(mmBg, R.x, R.y, R.w, R.h);
+  for (const t of g.towers) { ctx.fillStyle = OWN_COL[t.owner] || '#fff'; ctx.fillRect(R.x + t.c * R.s, R.y + t.r * R.s, R.s, R.s); }
+  ctx.fillStyle = '#ff5252';
+  for (const e of g.enemies) { if (e.y < 0) continue; const r = e.boss ? 2.6 : 1.3; ctx.fillRect(R.x + e.x * R.s - r, R.y + e.y * R.s - r, r * 2, r * 2); }
+  ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.5;
+  const vx = Math.max(0, camX), vy = Math.max(0, camY), vx2 = Math.min(COLS, camX + viewW()), vy2 = Math.min(ROWS, camY + viewH());
+  ctx.strokeRect(R.x + vx * R.s, R.y + vy * R.s, (vx2 - vx) * R.s, (vy2 - vy) * R.s);
+  ctx.strokeStyle = 'rgba(201,160,64,.9)'; ctx.lineWidth = 1.5; ctx.strokeRect(R.x - .5, R.y - .5, R.w + 1, R.h + 1);
+}
+const inMm = (x, y) => { if (!big) return false; const R = mmRect(); return x >= R.x - 4 && x <= R.x + R.w + 4 && y >= R.y - 4 && y <= R.y + R.h + 4; };
+function mmGo(x, y) { const R = mmRect(); camX = (x - R.x) / R.s - viewW() / 2; camY = (y - R.y) / R.s - viewH() / 2; clampCam(); }
 
 // ---------- 이모지 그림 캐시 ----------
 let sprites = {};
@@ -1216,10 +1288,12 @@ function render(dt, now) {
   if (shakeT > 0) { shakeT -= dt; sx = (Math.random() - .5) * 6; sy = (Math.random() - .5) * 6; }
   ctx.translate(sx, sy);
   ctx.drawImage(bg, 0, 0, W, H);
+  if (!mapBg) drawMapBg();
+  { const mx = Math.round(X(-MX) * dpr) / dpr, my = Math.round(Y(-MY) * dpr) / dpr; ctx.drawImage(mapBg, mx, my, mapBg.width / dpr, mapBg.height / dpr); }
   // 건설 모드: 지을 수 있는 칸 반짝
   if (buildType) {
     ctx.fillStyle = `rgba(255,255,160,${.1 + Math.sin(now * 5) * .05})`;
-    for (const k of L.BUILDABLE) { if (g.occ.has(k)) continue; const c = k % COLS, r = (k / COLS) | 0; ctx.fillRect(X(c) + 2, Y(r) + 2, ts - 4, ts - 4); }
+    for (const k of BUILDABLE) { if (g.occ.has(k)) continue; const c = k % COLS, r = (k / COLS) | 0; if (onView(c, r, 1)) ctx.fillRect(X(c) + 2, Y(r) + 2, ts - 4, ts - 4); }
   }
   if (aimSkill) {
     ctx.fillStyle = `rgba(255,90,20,${.08 + Math.sin(now * 6) * .04})`; ctx.fillRect(X(0), Y(0), COLS * ts, ROWS * ts);
@@ -1234,7 +1308,7 @@ function render(dt, now) {
     }
   }
   // 키 큰 탑이 겹칠 때 아래 줄 탑이 앞에 보이게 위 줄부터 그림
-  const tw = g.towers.slice().sort((a, b) => a.r - b.r);
+  const tw = (big ? g.towers.filter(t => onView(t.x, t.y, 2)) : g.towers.slice()).sort((a, b) => a.r - b.r);
   if (g.mp) for (const t of tw) ownerMark(t);
   for (const t of tw) drawTower(t, now);
   if (sel && !sel.dead) { ctx.strokeStyle = '#ffeb3b'; ctx.lineWidth = 3; rr(X(sel.c) + 1, Y(sel.r) + 1, ts - 2, ts - 2, ts * .15); ctx.stroke(); }
@@ -1252,13 +1326,14 @@ function render(dt, now) {
       ctx.fillStyle = '#fff'; ctx.fillText('한 번 더 누르면 건설', X(gt.c + .5), Y(gt.r) - 3);
     }
   }
-  const es = g.enemies.slice().sort((a, b) => a.y - b.y);
+  const es = (big ? g.enemies.filter(e => onView(e.x, e.y, 1.5)) : g.enemies.slice()).sort((a, b) => a.y - b.y);
   for (const e of es) drawEnemy(e, now);
-  for (const p of g.projs) drawProj(p, now);
+  for (const p of g.projs) if (onView(p.x, p.y, 1)) drawProj(p, now);
   drawFx(dt);
   // 건설·강화 시간 막대는 적·효과에 가려지지 않게 맨 위에
   for (const t of tw) if (t.state !== 'ready') workBar(t);
   drawTexts(dt);
+  drawMinimap();
   if (waitMsg) {
     ctx.fillStyle = 'rgba(0,0,0,.45)'; ctx.fillRect(0, 0, W, H);
     ctx.font = `900 ${Math.round(ts * .6)}px system-ui,sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
@@ -1296,17 +1371,17 @@ function handleEvents() {
       case 'global': if (mineEv(e)) sfx('done'); break;
       case 'leak': flashT = .35; shakeT = Math.max(shakeT, e.boss ? .45 : .15); $('sLives').classList.remove('bump'); void $('sLives').offsetWidth; $('sLives').classList.add('bump'); sfx('leak'); break;
       case 'boss': sfx('boss'); break;
-      case 'wave': { const wi = L.waveInfo(e.w); const g0 = wi.groups[wi.groups.length - 1];
+      case 'wave': { const wi = g.waveInfo ? g.waveInfo(e.w) : L.waveInfo(e.w); const g0 = wi.groups[wi.groups.length - 1];
         if (e.boss) banner(`⚠ ${e.w}웨이브 보스 등장!`, `${ENEMY[g0.t].icon} ${ENEMY[g0.t].name} (목숨 -${ENEMY[g0.t].lives})`, true, 2.5);
         else banner(`${e.w}웨이브 시작`, wi.groups.map(q => `${ENEMY[q.t].icon} ${ENEMY[q.t].name}×${q.n}`).join('  '), false, 2);
         cmdSig = ''; sfx('wave'); break; }
       case 'clear': if (e.w < g.maxWave) { banner(`${e.w}웨이브 막았다!`, `보너스 +${e.bonus}G`, false, 1.8); sfx('clear'); } break;
-      case 'bonus': addText(COLS / 2, ROWS / 2, `조기 시작 +${e.gold}G`, '#ffd54f', 1.4); sfx('coin'); break;
+      case 'bonus': addText(midX(), midY(), `조기 시작 +${e.gold}G`, '#ffd54f', 1.4); sfx('coin'); break;
       case 'firstReady': banner('첫 타워 완성!', '3초 뒤 1웨이브가 몰려와요', false, 2.5); break;
       case 'skill':
         if (e.k === 'meteor') { addFx({ k: 'meteor', x: e.x, y: e.y, r: e.r, max: .75 }); shakeT = Math.max(shakeT, .35); sfx('meteor'); }
-        else if (e.k === 'freeze') { addFx({ k: 'frost', max: .9 }); addText(COLS / 2, ROWS / 2, '⛄ 전체 빙결!', '#b3e5fc', 1.6); sfx('freeze'); }
-        else { addText(COLS / 2, ROWS / 2, mineEv(e) ? '🪙 골드 2배!' : `🪙 ${OWN_NAME[e.o]} 골드 2배!`, mineEv(e) ? '#ffd54f' : OWN_COL[e.o], 1.6); sfx('jackpot'); }
+        else if (e.k === 'freeze') { addFx({ k: 'frost', max: .9 }); addText(midX(), midY(), '⛄ 전체 빙결!', '#b3e5fc', 1.6); sfx('freeze'); }
+        else { addText(midX(), midY(), mineEv(e) ? '🪙 골드 2배!' : `🪙 ${OWN_NAME[e.o]} 골드 2배!`, mineEv(e) ? '#ffd54f' : OWN_COL[e.o], 1.6); sfx('jackpot'); }
         break;
       case 'won': gameOver(true); sfx('win'); break;
       case 'lost': gameOver(false); sfx('lose'); break;
@@ -1507,12 +1582,12 @@ function renderPop() {
 // 창 위치: 탑이 위쪽이면 탑 아래에, 아래쪽이면 탑 위에. 맵 안에서 넘치지 않게.
 function placePop() {
   if (!sel) return;
-  const key = [sel.id, W, H, ts].join('|');
+  const key = [sel.id, W, H, ts, camX, camY].join('|');
   if (popPos === key) return;
   popPos = key;
   const pw = popEl.offsetWidth, ph = popEl.offsetHeight, x = X(sel.x), y = Y(sel.y);
   let left = Math.max(4, Math.min(W - pw - 4, x - pw / 2));
-  let top = y < (Y(0) + Y(ROWS)) / 2 ? y + ts * .65 : y - ts * 1.45 - ph;
+  let top = y < (H + hudH) / 2 ? y + ts * .65 : y - ts * 1.45 - ph;
   top = Math.max(hudH + 2, Math.min(H - ph - 4, top));
   popEl.style.left = Math.round(left) + 'px'; popEl.style.top = Math.round(top) + 'px';
 }
@@ -1562,7 +1637,7 @@ function previewLines() {
   if (g.isOver()) return ['', ''];
   const nw = g.phase === 'prep' || g.phase === 'countdown' ? 1 : g.wave + 1;
   if (nw > g.maxWave) return [`<b>마지막 웨이브!</b> 남은 적 ${g.remaining()}`, '버텨라! 최종 보스를 막으면 승리'];
-  const wi = L.waveInfo(nw);
+  const wi = g.waveInfo ? g.waveInfo(nw) : L.waveInfo(nw);
   const when = g.phase === 'break' || g.phase === 'countdown' ? ` · ${Math.ceil(g.timer)}초 뒤` : g.phase === 'prep' ? ' · 첫 타워 완성 후' : '';
   const tags = [...new Set(wi.groups.map(q => ENEMY[q.t].tag))].join('/');
   return [`<b>다음 ${nw}웨이브</b>${when} <span class="${wi.boss ? 'boss' : 'k'}">(${tags})</span>`,
@@ -1680,7 +1755,7 @@ document.addEventListener('webkitfullscreenchange', onFullChange);
 function setBuild(k) { buildType = k; ghost = null; if (k) sel = null; infoTip = null; sellArm = 0; cmdSig = ''; popSig = ''; }
 function select(t) { if (t !== sel) evoPick = -1; sel = t; sellArm = 0; infoTip = null; popMsgT = 0; if (t) { buildType = null; ghost = null; } cmdSig = ''; popSig = ''; popPos = ''; renderPop(); }
 function tileAt(e) {
-  const r = cv.getBoundingClientRect(); const x = (e.clientX - r.left - ox) / ts, y = (e.clientY - r.top - oy) / ts;
+  const r = cv.getBoundingClientRect(); const x = (e.clientX - r.left - ox) / ts + camX, y = (e.clientY - r.top - oy) / ts + camY;
   if (x < 0 || y < 0 || x >= COLS || y >= ROWS) return null;
   return { c: Math.floor(x), r: Math.floor(y) };
 }
@@ -1693,13 +1768,42 @@ function tryBuild(tl, keep) {
 }
 function toast(m) { toastMsg = m; toastT = 1.6; banner(m, '', false, 1.2); }
 
-cv.addEventListener('pointermove', e => { if (e.pointerType === 'mouse') hover = tileAt(e); });
+// 큰 맵: 손가락으로 끌면 화면 이동, 거의 안 움직이고 떼면 탭(탑 짓기·고르기). 미니맵을 누르거나 끌면 그곳으로.
+let drag = null;
+const DRAG_PX = 12;
+cv.addEventListener('pointermove', e => {
+  if (drag && e.pointerId === drag.id) {
+    const r = cv.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
+    if (drag.mm) { mmGo(x, y); return; }
+    if (!drag.moved && Math.hypot(x - drag.x0, y - drag.y0) > DRAG_PX) { drag.moved = true; ghost = null; hover = null; }
+    if (drag.moved) { camX = drag.cx - (x - drag.x0) / ts; camY = drag.cy - (y - drag.y0) / ts; clampCam(); }
+    return;
+  }
+  if (e.pointerType === 'mouse') hover = tileAt(e);
+});
 cv.addEventListener('pointerleave', () => { hover = null; });
 cv.addEventListener('pointerdown', e => {
   e.preventDefault();
+  if (!big) { tapAt(e); return; }
+  if (drag) return;   // 두 번째 손가락은 무시
+  const r = cv.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
+  drag = { id: e.pointerId, x0: x, y0: y, cx: camX, cy: camY, moved: false, mm: inMm(x, y), shift: e.shiftKey, type: e.pointerType };
+  try { cv.setPointerCapture(e.pointerId); } catch (err) {}
+  if (drag.mm) mmGo(x, y);
+});
+function endDrag(e, cancel) {
+  if (!drag || e.pointerId !== drag.id) return;
+  const d = drag; drag = null;
+  if (!cancel && !d.moved && !d.mm) tapAt(e);
+}
+cv.addEventListener('pointerup', e => endDrag(e, false));
+cv.addEventListener('pointercancel', e => endDrag(e, true));
+// PC 마우스 휠로도 위아래 이동
+cv.addEventListener('wheel', e => { if (!big) return; e.preventDefault(); camX += e.deltaX / ts; camY += e.deltaY / ts; clampCam(); }, { passive: false });
+function tapAt(e) {
   if (g.isOver()) return;
   if (aimSkill) {
-    const r = cv.getBoundingClientRect(), x = (e.clientX - r.left - ox) / ts, y = (e.clientY - r.top - oy) / ts;
+    const r = cv.getBoundingClientRect(), x = (e.clientX - r.left - ox) / ts + camX, y = (e.clientY - r.top - oy) / ts + camY;
     if (x >= 0 && y >= 0 && x < COLS && y < ROWS && !doCmd({ a: 'sk', k: aimSkill, x, y })) toast('지금은 쓸 수 없어요');
     aimSkill = null; handleEvents(); renderSkills(); return;
   }
@@ -1716,7 +1820,7 @@ cv.addEventListener('pointerdown', e => {
   if (!tl) { select(null); return; }
   const t = g.towerAt(tl.c, tl.r);
   select(t && t === sel ? null : t || null);
-});
+}
 cv.addEventListener('contextmenu', e => { e.preventDefault(); setBuild(null); select(null); });
 
 addEventListener('keydown', e => {
@@ -1973,11 +2077,14 @@ window.__td = {
   ff(sec) { const n = Math.round(sec / STEP); for (let i = 0; i < n && !g.isOver(); i++) { g.step(); if (g.events.length > 300) handleEvents(); } handleEvents(); },
   select: t => select(t), setBuild: k => setBuild(k),
   start: d => newGame(d), menu: () => showStart(), useSkill: k => useSkill(k), rec: () => rec,
-  geo: () => [ts, ox, oy, hudH],
+  geo: () => [ts, ox, oy, hudH, camX, camY],
+  cam: (x, y) => { camX = x; camY = y; clampCam(); return [camX, camY]; }, big: () => big, view: () => [viewW(), viewH()],
   snd: () => ({ on: sndOn, state: AC ? AC.state : 'none', voices }),
   pop: () => popEl.classList.contains('show') ? popEl.getBoundingClientRect().toJSON() : null,
   sel: () => sel,
   net: () => net, me: () => me, mp: v => openMp(v), cmd: c => doCmd(c),
+  // 점검용: 네트워크 없이 협동 판(큰 맵)을 혼자 열어 봄
+  testMp: () => { diff = 'endless'; me = 0; g = L.createGame(null, 'endless', { mp: true }); resetView(); },
 };
 
 newGame();

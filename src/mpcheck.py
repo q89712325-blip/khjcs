@@ -30,9 +30,10 @@ with sync_playwright() as pw:
     print('host started:', H.evaluate('__td.g().mp'), '| guest me:', G.evaluate('__td.me()'), '| guest mp overlay:', G.evaluate("document.getElementById('mp').classList.contains('show')"))
     # 둘 다 탑 짓기: 방장은 화면 터치로, 친구도 화면 터치로
     def tap_tile(p, c, r):
-        ts, ox, oy, hh = p.evaluate('__td.geo()')
+        p.evaluate(f'__td.cam({c} - 4, {r} - 6)')
+        ts, ox, oy, hh, cx, cy = p.evaluate('__td.geo()')
         box = p.evaluate("(() => { const c = document.getElementById('cv').getBoundingClientRect(); return [c.left, c.top]; })()")
-        x, y = box[0] + ox + (c + .5) * ts, box[1] + oy + (r + .5) * ts
+        x, y = box[0] + ox + (c + .5 - cx) * ts, box[1] + oy + (r + .5 - cy) * ts
         p.touchscreen.tap(x, y); p.wait_for_timeout(120); p.touchscreen.tap(x, y)
     H.tap('.cb[data-i="0"]'); tap_tile(H, 2, 4)
     G.tap('.cb[data-i="1"]'); tap_tile(G, 9, 4)
@@ -74,10 +75,10 @@ with sync_playwright() as pw:
     print('resume from host → guest paused?', G.evaluate("document.getElementById('bPause').textContent"))
     # 처치 골드는 잡은 탑 주인에게
     H.evaluate('__td.g().pl[0].gold = 9999; __td.g().pl[1].gold = 9999')
-    for i, (c, r) in enumerate([(0, 2), (3, 2), (4, 2), (5, 2)]):
+    for i, (c, r) in enumerate([(4, 2), (5, 2), (6, 2), (7, 2)]):
         H.evaluate(f"__td.cmd({{a:'build', k:'magic', c:{c}, r:{r}}})")
     G.wait_for_timeout(500)
-    for c, r in [(7, 2), (8, 2), (9, 2), (11, 4)]:
+    for c, r in [(15, 2), (16, 2), (17, 2), (18, 2)]:
         G.evaluate(f"__td.cmd({{a:'build', k:'lightning', c:{c}, r:{r}}})")
     G.wait_for_timeout(1500)
     print('towers by owner (host view):', H.evaluate('[0,1].map(o => __td.g().towers.filter(t => t.owner === o).length)'), '| guest view', G.evaluate('[0,1].map(o => __td.g().towers.filter(t => t.owner === o).length)'))
@@ -94,6 +95,7 @@ with sync_playwright() as pw:
     print('guest back → host paused:', H.evaluate("document.getElementById('bPause').textContent"), '| chip', H.inner_text('#bRoom'), '| guest chip', G.inner_text('#bRoom'))
     # 패배 → 둘 다 끝 화면, 방장이 다시 하기 → 친구도 새 판
     H.evaluate('__td.g().lives = 1'); H.evaluate('(() => { const g = __td.g(); for (const t of g.towers.slice()) g.sell(t); })()')
+    H.evaluate('(() => { const g = __td.g(); if (g.phase !== "wave") g.callNext(); })()'); H.wait_for_timeout(3000); H.evaluate('__td.g().enemies.forEach(e => e.dist = __td.g().map.PATH.len - .5)')
     H.wait_for_timeout(20000)
     print('over host', H.evaluate("document.getElementById('over').classList.contains('show')"), H.inner_text('#oText').replace('\n', ' / '))
     print('over guest', G.evaluate("document.getElementById('over').classList.contains('show')"), G.inner_text('#oText').replace('\n', ' / '), '| guest btn', G.inner_text('#oBtn'))
