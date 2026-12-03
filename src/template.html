@@ -1,0 +1,240 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<title>성문 수비대 - 30웨이브 타워 디펜스</title>
+<style>
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;overflow:hidden;background:#140f0a;color:#f3e3c3;font-family:system-ui,-apple-system,"Apple SD Gothic Neo","Malgun Gothic",sans-serif;user-select:none;-webkit-user-select:none;touch-action:manipulation}
+body{display:flex;flex-direction:column;height:100vh;height:100dvh}
+button{font-family:inherit;cursor:pointer;color:inherit}
+.frame{background:linear-gradient(#3b2b1a,#22180e);border-color:#a07c45}
+/* 상단 바: 맵 위에 작게 겹쳐서 표시 (화면 자리 차지 안 함) */
+#hud{position:absolute;left:0;right:0;top:0;padding:calc(env(safe-area-inset-top) + 3px) 4px 3px;z-index:3;pointer-events:none;background:linear-gradient(rgba(10,7,4,.6),rgba(10,7,4,0))}
+.hrow{display:flex;gap:3px;align-items:stretch;height:28px}
+.stat{flex:1;min-width:0;background:rgba(15,11,7,.62);border:1px solid rgba(160,124,69,.65);border-radius:7px;padding:0 3px;font-weight:800;font-size:13px;white-space:nowrap;text-align:center;display:flex;align-items:center;justify-content:center;overflow:hidden;text-shadow:0 1px 2px #000}
+.stat.wv{flex:1.5}
+.stat small{font-size:11px;color:#b9a27c;font-weight:700;margin-right:1px}
+.stat small.sp{margin-left:5px}
+.stat.lv b{color:#ff6b6b}.stat.gd b{color:#ffd54f}.stat.wv b{color:#8ec5ff}
+.stat.bump{animation:bump .35s}
+@keyframes bump{0%{transform:scale(1)}40%{transform:scale(1.15);background:#5a1010}100%{transform:scale(1)}}
+.hb{pointer-events:auto;border:1.5px solid #b08a50;background:linear-gradient(rgba(106,82,54,.92),rgba(61,45,28,.92));border-radius:7px;font-weight:900;font-size:12px;padding:0 3px;min-width:30px;white-space:nowrap;flex-shrink:0}
+.hb.on{background:linear-gradient(#c9a040,#8a6420);color:#fff}
+.hb.off{filter:grayscale(1) brightness(.75)}
+#bNext{background:linear-gradient(rgba(63,154,66,.95),rgba(31,94,34,.95));border-color:#8fd18f;font-size:10.5px;line-height:1.05;padding:0 4px;min-width:54px}
+#bNext.dis{filter:grayscale(1) brightness(.55)}
+#stage{flex:1;position:relative;min-height:0}
+#cv{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none}
+#banner{position:absolute;left:50%;top:16%;transform:translate(-50%,-50%) scale(.7);opacity:0;pointer-events:none;transition:all .25s;background:rgba(20,14,8,.88);border:2px solid #c9a040;border-radius:12px;padding:6px 14px;text-align:center;white-space:nowrap;z-index:5}
+#banner.show{opacity:1;transform:translate(-50%,-50%) scale(1)}
+#banner b{display:block;font-size:19px;color:#ffd54f}
+#banner span{display:block;font-size:13px;margin-top:3px;color:#e8d6b0;font-weight:700}
+#banner.boss{border-color:#ff5252;background:rgba(80,0,0,.9)}#banner.boss b{color:#fff}
+#flash{position:absolute;inset:0;pointer-events:none;box-shadow:inset 0 0 70px 20px rgba(255,0,0,0);transition:box-shadow .2s}
+#flash.on{box-shadow:inset 0 0 70px 24px rgba(255,0,0,.6)}
+#console{display:flex;flex-direction:column;gap:3px;padding:3px 4px calc(env(safe-area-inset-bottom) + 3px);border-top:2px solid #a07c45;z-index:3}
+#info{position:relative;min-width:0;background:#0f0b07;border:1.5px solid #6b5230;border-radius:8px;padding:2px 7px 3px;font-size:11.5px;line-height:1.3;height:38px;overflow:hidden}
+#info .l1{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#info .l1 b{color:#ffd54f;font-size:12.5px}
+#info .l2{display:-webkit-box;-webkit-line-clamp:1;-webkit-box-orient:vertical;overflow:hidden}
+#info .boss{color:#ff8a80;font-weight:800}
+#info .d{color:#d9c49c}
+#info .k{color:#b9a27c}
+#info .up{color:#7dff8a;font-weight:800}
+#info .warn{color:#ff8a80;font-weight:800}
+/* 하단 명령판: 탑 10개만, 5칸씩 2줄 */
+#cmd{display:grid;grid-template-columns:repeat(5,1fr);grid-template-rows:repeat(2,46px);gap:3px;flex-shrink:0}
+.cb{position:relative;border:1.5px solid #b08a50;background:linear-gradient(#5d4630,#33251a);border-radius:8px;display:flex;flex-direction:row;align-items:center;justify-content:center;gap:3px;padding:0 2px;font-weight:800;overflow:hidden;min-width:0;box-shadow:inset 0 -2px 0 rgba(0,0,0,.35)}
+.cb:active{transform:translateY(1px)}
+.cb .ic{font-size:21px;line-height:1;flex-shrink:0}
+.cb .tx{display:flex;flex-direction:column;align-items:flex-start;min-width:0}
+.cb .nm{font-size:11px;line-height:1.15;color:#f3e3c3;white-space:nowrap;max-width:100%;overflow:hidden}
+.cb .co{font-size:10.5px;line-height:1.15;color:#ffd54f;white-space:nowrap}
+.cb .hk{position:absolute;left:3px;top:1px;font-size:8px;color:#cdb68b}
+.cb.dis{filter:grayscale(.85) brightness(.55)}
+.cb.on{border-color:#ffeb3b;box-shadow:0 0 0 2px #ffeb3b inset,0 0 10px #ffeb3b}
+#tip{position:fixed;z-index:9;pointer-events:none;display:none;max-width:260px;background:rgba(10,7,4,.96);border:2px solid #c9a040;border-radius:10px;padding:7px 9px;font-size:13px;line-height:1.4}
+#tip b{color:#ffd54f}
+/* 스킬 3개: 맵 오른쪽 위 구석에 아이콘으로 */
+#skills{position:absolute;z-index:2;display:flex;gap:4px;--sk:42px}
+.sk{position:relative;width:var(--sk);height:var(--sk);border:2px solid #b08a50;background:rgba(58,44,88,.88);border-radius:50%;overflow:hidden;padding:0;display:flex;align-items:center;justify-content:center;touch-action:none;-webkit-touch-callout:none;-webkit-user-select:none;box-shadow:0 2px 5px rgba(0,0,0,.55)}
+.sk .ic{position:relative;z-index:1;font-size:calc(var(--sk) * .5);line-height:1}
+.sk .cdo{position:absolute;left:0;right:0;top:0;height:0;background:rgba(0,0,0,.62);z-index:2;pointer-events:none}
+.sk .cdt{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;z-index:3;font-weight:900;font-size:calc(var(--sk) * .36);color:#fff;text-shadow:0 1px 3px #000;pointer-events:none}
+.sk .au{position:absolute;left:0;right:0;bottom:0;z-index:4;font-size:9px;font-weight:900;background:#2e7d32;color:#fff;display:none;line-height:1.5;text-align:center;pointer-events:none}
+.sk.auto{border-color:#7dff8a}.sk.auto .au{display:block}
+.sk.ready{border-color:#ffd54f;box-shadow:0 0 9px #ffd54f}
+.sk.aim{background:rgba(216,67,21,.92);border-color:#ffeb3b}
+.stat.gd.buff{border-color:#ffd54f;box-shadow:0 0 10px #ffd54f}
+/* 탑 작은 창: 테크트리 + 강화 버튼 (맵을 조금만 가림) */
+#pop{position:absolute;z-index:4;display:none;width:min(292px,calc(100% - 8px));background:rgba(28,20,12,.94);border:2px solid #c9a040;border-radius:12px;padding:4px 5px 5px;box-shadow:0 4px 14px rgba(0,0,0,.6);font-size:12px;line-height:1.25}
+#pop.show{display:block}
+#pop button{border:1.5px solid #b08a50;background:linear-gradient(#5d4630,#33251a);border-radius:8px;font-weight:800;padding:0}
+#pop button.dis{filter:grayscale(.85) brightness(.6)}
+#pop i{font-style:normal}
+#pop .ph{display:flex;align-items:center;gap:4px}
+#pop .pic{font-size:22px}
+#pop .pn{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;line-height:1.2}
+#pop .pn b{color:#ffd54f;font-size:13.5px}
+#pop .pn em{font-style:normal;color:#8ec5ff;font-weight:800;font-size:11px}
+#pop .ps{color:#d9c49c;font-size:11px}
+#pop .ps b{color:#fff}
+#pop .px{width:36px;height:32px;font-size:15px;flex-shrink:0}
+#pop .up{color:#7dff8a;font-weight:800}
+#pop .pbar{position:relative;height:16px;background:#3a2a18;border:1.5px solid #fff8;border-radius:9px;overflow:hidden;margin:3px 0 0}
+#pop .pbar.hide{display:none}
+#pop .pf{position:absolute;left:0;top:0;bottom:0;width:0;border-radius:9px}
+#pop .pf.bd{background:linear-gradient(90deg,#ff8f00,#ffe082)}
+#pop .pf.ug{background:linear-gradient(90deg,#1e88e5,#80d8ff)}
+#pop .pt{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:900;color:#fff;text-shadow:0 1px 2px #000}
+#pop .tree{background:#120d08;border:1px solid #6b5230;border-radius:8px;padding:2px 3px 3px;margin-top:3px}
+#pop .lvrow{display:flex;align-items:center;justify-content:center;gap:3px;margin-bottom:2px}
+#pop .lv{font-size:10.5px;font-weight:900;padding:0 6px;border-radius:8px;background:#3a2a18;color:#8d7a5c;border:1px solid #6b5230}
+#pop .lv.done{background:#2e7d32;color:#fff;border-color:#7dff8a}
+#pop .lv.cur{box-shadow:0 0 0 1.5px #ffeb3b}
+#pop .lv.wip{background:#1565c0;color:#fff;border-color:#80d8ff}
+#pop .sep{color:#c9a040;font-weight:900;font-size:10.5px}
+#pop .brs{display:grid;grid-template-columns:repeat(3,1fr);gap:3px}
+#pop .br{display:flex;flex-direction:column;align-items:center;justify-content:center;height:40px;font-size:14px;line-height:1.1}
+#pop .br i{font-size:10.5px;color:#f3e3c3;margin-left:1px}
+#pop .br .b1,#pop .br .b2{white-space:nowrap}
+#pop .br .b2{font-size:11px;opacity:.55}
+#pop .br .b2 i{font-size:9.5px}
+#pop .br.wait{opacity:.6}
+#pop .br.lock{filter:grayscale(1) brightness(.5)}
+#pop .br.pick{border-color:#ffeb3b;box-shadow:0 0 0 2px #ffeb3b inset;background:linear-gradient(#7a5c1e,#3d2d10)}
+#pop .br.on{border-color:#7dff8a;background:linear-gradient(#2e5d24,#1a3315)}
+#pop .br.on .b2{opacity:.85}
+#pop .br .b2.got{opacity:1}
+#pop .br.wip{border-color:#80d8ff}
+#pop .pd{color:#d9c49c;font-size:11px;margin:3px 1px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#pop .pd b{color:#ffd54f}
+#pop .warn{color:#ff8a80;font-weight:800}
+#pop .prow{display:flex;gap:3px}
+#pop .pm{flex:2.2;height:44px;font-size:13px;background:linear-gradient(#3f9a42,#1f5e22);border-color:#8fd18f;white-space:nowrap}
+#pop .pm.gold{background:linear-gradient(#b8862a,#6b4a10);border-color:#ffd54f}
+#pop .pm b{color:#ffeb3b}
+#pop .pb{flex:1;height:44px;font-size:12px;display:flex;flex-direction:column;align-items:center;justify-content:center;line-height:1.15;white-space:nowrap}
+#pop .pb i{font-size:10.5px;color:#ffd54f}
+#pop .pb.sell{border-color:#e57373}
+#pop .pb.arm{background:linear-gradient(#b71c1c,#6d0f0f)}
+#pop .pg{display:flex;gap:3px;align-items:center;margin-top:3px}
+#pop .pgl{font-size:10px;font-weight:900;color:#b9a27c;width:30px;line-height:1.1;text-align:center;flex-shrink:0}
+#pop .gb{flex:1;height:36px;display:flex;align-items:center;justify-content:center;gap:3px;font-size:14px;background:linear-gradient(#4a3a6a,#2a1f3d);white-space:nowrap}
+#pop .gb i{font-size:10px;color:#f3e3c3}
+#pop .gb b{font-size:10.5px;color:#ffd54f}
+#over{position:fixed;inset:0;z-index:10;display:none;align-items:center;justify-content:center;background:rgba(0,0,0,.65)}
+#over.show{display:flex}
+#over .box{background:linear-gradient(#3b2b1a,#22180e);border:3px solid #c9a040;border-radius:16px;padding:20px 22px;text-align:center;min-width:250px}
+#over h2{margin:0 0 6px;font-size:28px;color:#ffd54f}
+#over p{margin:4px 0 14px;font-size:15px;line-height:1.5}
+#over .btns{display:flex;gap:8px;justify-content:center}
+#over button{font-size:17px;font-weight:900;padding:11px 16px;border-radius:12px;border:2px solid #8fd18f;background:linear-gradient(#3f9a42,#1f5e22)}
+#over button.sub{border-color:#c9a040;background:linear-gradient(#6a5236,#3d2d1c)}
+.nb{color:#7dff8a}
+/* 시작 화면 */
+#start{position:fixed;inset:0;z-index:11;display:none;align-items:center;justify-content:center;background:rgba(0,0,0,.72)}
+#start.show{display:flex}
+#start .box{background:linear-gradient(#3b2b1a,#22180e);border:3px solid #c9a040;border-radius:16px;padding:16px 14px;text-align:center;width:min(92vw,370px)}
+#start h2{margin:0;font-size:26px;color:#ffd54f}
+#start .sub{margin:2px 0 10px;font-size:14px;color:#d9c49c}
+#dlist{display:flex;flex-direction:column;gap:7px}
+.db{display:grid;grid-template-columns:1fr auto;column-gap:8px;align-items:center;text-align:left;min-height:58px;padding:6px 12px;border:2px solid #b08a50;border-radius:12px;background:linear-gradient(#5d4630,#33251a)}
+.db .dn{font-size:18px;font-weight:900}
+.db .dd{grid-column:1;font-size:12px;color:#d9c49c}
+.db .dr{grid-column:2;grid-row:1/3;font-size:11.5px;line-height:1.3;color:#ffd54f;text-align:right}
+.db.on{border-color:#ffeb3b}
+.db.lock{filter:grayscale(1) brightness(.6)}
+.db.shake{animation:shake .35s}
+@keyframes shake{25%{transform:translateX(-6px)}75%{transform:translateX(6px)}}
+#start .hint{margin:10px 0 0;font-size:12px;color:#b9a27c;line-height:1.45}
+#start .hint b{color:#7dff8a}
+/* 두 폰 협동 */
+.db.mpb{border-color:#64b5f6;background:linear-gradient(#2f4a6a,#1b2b40)}
+.hb.room{font-size:11px;min-width:52px;border-width:2px}
+#mp,#leave{position:fixed;inset:0;z-index:12;display:none;align-items:center;justify-content:center;background:rgba(0,0,0,.75)}
+#mp.show,#leave.show{display:flex}
+#mp .box,#leave .box{background:linear-gradient(#3b2b1a,#22180e);border:3px solid #c9a040;border-radius:16px;padding:16px 14px;text-align:center;width:min(92vw,360px)}
+#mp h2,#leave h2{margin:0 0 4px;font-size:24px;color:#ffd54f}
+#mp .sub{margin:4px 0 10px;font-size:14px;color:#d9c49c;line-height:1.45}
+#mp .sub b{color:#7dff8a}
+#mp button{display:block;width:100%;font-weight:900;border-radius:12px;border:2px solid #b08a50;background:linear-gradient(#5d4630,#33251a)}
+#mp .big{font-size:19px;min-height:58px;margin:8px 0}
+#mp .back{font-size:15px;min-height:44px;margin-top:10px;background:linear-gradient(#4a3a28,#2a1f14)}
+#mp .code{font-size:58px;font-weight:900;letter-spacing:10px;color:#fff;background:#0f0b07;border:2px solid #6b5230;border-radius:14px;padding:4px 0 4px 10px;margin:2px 0 8px}
+#mp .wait{font-size:15px;color:#8ec5ff;font-weight:800;margin:8px 0}
+#mp .wait span{animation:blink 1.2s infinite}
+@keyframes blink{50%{opacity:.2}}
+#mp .err{color:#ff8a80;font-weight:800}
+#mp .slots{display:flex;gap:8px;justify-content:center;margin:4px 0}
+#mp .slot{width:54px;height:62px;border-radius:12px;background:#0f0b07;border:2px solid #6b5230;font-size:38px;font-weight:900;display:flex;align-items:center;justify-content:center;color:#fff}
+#mp .msg{min-height:20px;margin:6px 0;font-size:14px;color:#8ec5ff;font-weight:800}
+#mp .pad{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
+#mp .key{font-size:24px;min-height:54px}
+#mp .key.go{font-size:17px;background:linear-gradient(#3f9a42,#1f5e22);border-color:#8fd18f}
+#mp .key.dis{filter:grayscale(1) brightness(.6)}
+#leave p{font-size:15px;margin:6px 0 14px}
+#leave .btns{display:flex;gap:8px;justify-content:center}
+#leave button{font-size:17px;font-weight:900;padding:11px 16px;border-radius:12px;border:2px solid #8fd18f;background:linear-gradient(#3f9a42,#1f5e22)}
+#leave button.sub{border-color:#e57373;background:linear-gradient(#8a2a2a,#4a1414)}
+#oBtn:disabled{filter:grayscale(1) brightness(.7);font-size:14px}
+/* 가로 화면(PC·태블릿): 오른쪽에 명령판 */
+body.land{display:grid;grid-template-columns:1fr 330px;grid-template-rows:1fr}
+body.land #console{flex-direction:column;border-top:none;border-left:3px solid #a07c45}
+body.land #info{height:auto;flex:1;font-size:14px}
+body.land #info .l1,body.land #info .l2{white-space:normal;display:block}
+body.land #cmd{grid-template-columns:repeat(5,58px);grid-template-rows:none;grid-auto-rows:62px;gap:5px;align-self:center}
+body.land .cb{flex-direction:column;gap:1px}
+body.land .cb .tx{align-items:center}
+body.land .cb .ic{font-size:24px}
+body.land .cb .nm{font-size:10.5px}
+body.land .cb .co{font-size:11px}
+body.land .cb .hk{font-size:10px;left:3px;top:1px}
+body.land .stat{font-size:16px}
+body.land .hrow{height:34px}
+body.land .hb{font-size:15px;min-width:46px;padding:0 8px}
+body.land #bNext{font-size:13px;min-width:96px}
+body.land #pop{width:310px}
+</style>
+</head>
+<body>
+<div id="stage"><canvas id="cv"></canvas><div id="flash"></div><div id="banner"><b></b><span></span></div>
+  <div id="skills"></div>
+  <div id="pop"></div>
+  <div id="hud">
+    <div class="hrow">
+      <div class="stat wv"><b id="hWave">0/30</b><small class="sp">👾</small><b id="hEnemy">0</b></div>
+      <div class="stat lv" id="sLives"><small>❤️</small><b id="hLives">20</b></div>
+      <div class="stat gd" id="sGold"><small>💰</small><b id="hGold">150</b></div>
+      <button id="bNext" class="hb">다음 ▶</button>
+      <button id="bPause" class="hb" title="일시정지">⏸</button>
+      <button id="bSpeed" class="hb" title="배속">1x</button>
+      <button id="bSnd" class="hb" title="소리 켜기/끄기">🔊</button>
+      <button id="bFull" class="hb" title="전체 화면">전체</button>
+      <button id="bRoom" class="hb room" style="display:none" title="방 나가기"></button>
+    </div>
+  </div>
+</div>
+<div id="console" class="frame">
+  <div id="info"></div>
+  <div id="cmd"></div>
+</div>
+<div id="tip"></div>
+<div id="mp"><div class="box"><h2>👥 둘이 하기</h2><div id="mpBody"></div></div></div>
+<div id="leave"><div class="box"><h2>방에서 나갈까요?</h2><p>나가면 이 판은 끝나요</p><div class="btns"><button id="lStay">계속하기</button><button id="lGo" class="sub">나가기</button></div></div></div>
+<div id="over"><div class="box"><h2 id="oTitle"></h2><p id="oText"></p><div class="btns"><button id="oBtn">다시 하기</button><button id="oMenu" class="sub">난이도 선택</button></div></div></div>
+<div id="start"><div class="box"><h2>🏰 성문 수비대</h2><p class="sub">난이도를 고르세요</p><div id="dlist"></div>
+  <p class="hint">아래 버튼으로 탑을 짓고, <b>지은 탑을 누르면</b> 작은 창에서 강화·진화<br>스킬 ☄️⛄🪙(맵 오른쪽 위): 누르면 사용 · <b>꾹 누르면 자동</b>/수동<br>모든 탑 강화(⚔️⏩💰)도 탑 창 맨 아래에 있어요 · 🔊 소리 켜기/끄기</p></div></div>
+<script>
+/*LOGIC*/
+</script>
+<script>
+/*NET*/
+</script>
+<script>
+/*UI*/
+</script>
+</body>
+</html>
