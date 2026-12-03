@@ -681,8 +681,7 @@ function crystalSprite(s, col, et) {
 function frostLive(t, x, y, s, P, now) {
   const col = t.evo >= 0 ? P.acc : '#81d4fa', cy = y - s * .7 + Math.sin(now * 2.5 + t.id) * s * .04;
   ctx.globalAlpha = .3 + .12 * Math.sin(now * 3 + t.id);
-  const gr = ctx.createRadialGradient(x, cy, 1, x, cy, s * .34); gr.addColorStop(0, col); gr.addColorStop(1, 'rgba(129,212,250,0)');
-  ctx.fillStyle = gr; ctx.beginPath(); ctx.arc(x, cy, s * .34, 0, 7); ctx.fill(); ctx.globalAlpha = 1;
+  glow(x, cy, s * .34, col, 'rgba(129,212,250,0)'); ctx.globalAlpha = 1;
   const cs = crystalSprite(s, col, t.et);
   ctx.drawImage(cs, x - s * .25, cy - s * .35, s * .5, s * .7);
 }
@@ -712,8 +711,7 @@ function magicBack(c, s, lv, evo, et, acc) {
 function magicLive(t, x, y, s, P, now) {
   const col = t.evo >= 0 ? P.acc : '#e040fb', oy2 = y - s * 1.07 + Math.sin(now * 3 + t.id) * s * .03;
   ctx.globalAlpha = .45 + .2 * Math.sin(now * 4 + t.id);
-  const gr = ctx.createRadialGradient(x, oy2, 1, x, oy2, s * .26); gr.addColorStop(0, col); gr.addColorStop(1, 'rgba(224,64,251,0)');
-  ctx.fillStyle = gr; ctx.beginPath(); ctx.arc(x, oy2, s * .26, 0, 7); ctx.fill(); ctx.globalAlpha = 1;
+  glow(x, oy2, s * .26, col, 'rgba(224,64,251,0)'); ctx.globalAlpha = 1;
   const g2 = ctx.createRadialGradient(x - s * .03, oy2 - s * .03, 1, x, oy2, s * .1); g2.addColorStop(0, '#ffffff'); g2.addColorStop(1, col);
   ctx.fillStyle = g2; ctx.lineWidth = Math.max(1, s * .025); ctx.strokeStyle = t.et >= 2 ? '#ffd54f' : TOL;
   ctx.beginPath(); ctx.arc(x, oy2, s * .1, 0, 7); ctx.fill(); ctx.stroke();
@@ -786,8 +784,7 @@ function lightningLive(t, x, y, s, P, now) {
   const col = t.et >= 2 ? '#ffd54f' : t.evo >= 0 ? P.acc : '#ffee58', fl = .5 + .5 * Math.sin(now * 17 + t.id * 3);
   const tx = x, ty = y - s * .88;
   ctx.globalAlpha = .3 + .4 * fl;
-  const gr = ctx.createRadialGradient(tx, ty, 1, tx, ty, s * .18); gr.addColorStop(0, col); gr.addColorStop(1, 'rgba(255,238,88,0)');
-  ctx.fillStyle = gr; ctx.beginPath(); ctx.arc(tx, ty, s * .18, 0, 7); ctx.fill(); ctx.globalAlpha = 1;
+  glow(tx, ty, s * .18, col, 'rgba(255,238,88,0)'); ctx.globalAlpha = 1;
   ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(tx, ty, s * .035, 0, 7); ctx.fill();
   const cy = y - s * 1.12 + Math.sin(now * 2 + t.id) * s * .03;
   ctx.drawImage(cloudSprite(s, t.et), x - s * .45, cy - s * .25, s * .9, s * .46);
@@ -853,8 +850,7 @@ function quakeLive(t, x, y, s, P, now) {
   if (t.state === 'ready' && since >= 0 && since < .35) h = .6 + since / .35 * .22;
   const by = y - s * h;
   ctx.globalAlpha = .35 + .15 * Math.sin(now * 3 + t.id);
-  const gr = ctx.createRadialGradient(x, by, 1, x, by, s * .28); gr.addColorStop(0, col); gr.addColorStop(1, 'rgba(255,171,64,0)');
-  ctx.fillStyle = gr; ctx.beginPath(); ctx.arc(x, by, s * .28, 0, 7); ctx.fill(); ctx.globalAlpha = 1;
+  glow(x, by, s * .28, col, 'rgba(255,171,64,0)'); ctx.globalAlpha = 1;
   ctx.drawImage(boulderSprite(s, col, t.et), x - s * .23, by - s * .2, s * .46, s * .4);
 }
 
@@ -998,10 +994,23 @@ function rangeCircle(x, y, R, ok) {
   ctx.setLineDash([6, 5]); ctx.lineWidth = 2; ctx.strokeStyle = ok ? 'rgba(170,225,255,.85)' : 'rgba(255,120,120,.85)'; ctx.stroke(); ctx.setLineDash([]);
 }
 // 협동: 탑 아래 칸에 주인 색 테두리
+// (주인 색 테두리는 한 번 그려 둔 그림을 찍어서 씀)
 function ownerMark(t) {
-  const col = OWN_COL[t.owner] || '#fff';
-  ctx.globalAlpha = .3; ctx.fillStyle = col; rr(X(t.c) + 2, Y(t.r) + 2, ts - 4, ts - 4, ts * .16); ctx.fill();
-  ctx.globalAlpha = 1; ctx.strokeStyle = col; ctx.lineWidth = Math.max(2, ts * .07); rr(X(t.c) + 2, Y(t.r) + 2, ts - 4, ts - 4, ts * .16); ctx.stroke();
+  const col = OWN_COL[t.owner] || '#fff', lw = Math.max(2, ts * .07), w = ts - 4, m = lw / 2 + 1, sz = w + m * 2;
+  const s = cached('own|' + col + '|' + ts, sz, sz, c => {
+    const r = ts * .16, path = () => { c.beginPath(); c.moveTo(m + r, m); c.arcTo(m + w, m, m + w, m + w, r); c.arcTo(m + w, m + w, m, m + w, r); c.arcTo(m, m + w, m, m, r); c.arcTo(m, m, m + w, m, r); c.closePath(); };
+    c.globalAlpha = .3; c.fillStyle = col; path(); c.fill();
+    c.globalAlpha = 1; c.strokeStyle = col; c.lineWidth = lw; path(); c.stroke();
+  });
+  ctx.drawImage(s, X(t.c) + 2 - m, Y(t.r) + 2 - m, sz, sz);
+}
+// 탑 위 빛 번짐: 매 화면마다 그라데이션을 새로 만들지 않고 한 번 그려 둔 그림을 씀
+function glow(x, y, R, col, end) {
+  const s = cached('glow|' + col + '|' + end + '|' + R, R * 2, R * 2, c => {
+    const gr = c.createRadialGradient(R, R, 1, R, R, R); gr.addColorStop(0, col); gr.addColorStop(1, end);
+    c.fillStyle = gr; c.beginPath(); c.arc(R, R, R, 0, 7); c.fill();
+  });
+  ctx.drawImage(s, x - R, y - R, R * 2, R * 2);
 }
 function towerIcon(t) { return t.et >= 2 ? EVO[t.type][t.evo].t2.icon : t.evo >= 0 ? EVO[t.type][t.evo].icon : TOWER[t.type].icon; }
 

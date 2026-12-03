@@ -29,6 +29,13 @@ function listen(p, fn, onState) {
   return es;
 }
 const newId = () => Math.random().toString(36).slice(2, 10);
+// 방장 화면 상태 올리기는 따로 일하는 일꾼(Web Worker)이 맡음: 0.2초마다 보내는 일 때문에 방장 화면이 멈칫하지 않게
+function makePoster() {
+  try {
+    const src = "onmessage=e=>{fetch(e.data[0],{method:'PUT',body:e.data[1],cache:'no-store'}).then(r=>postMessage(r.ok?1:0),()=>postMessage(0))}";
+    return new Worker(URL.createObjectURL(new Blob([src], { type: 'text/javascript' })));
+  } catch (e) { return null; }
+}
 
 // ===== 방장 =====
 async function host(cb) {
@@ -55,18 +62,31 @@ async function host(cb) {
     else if (path.startsWith('/c/')) onCmd(path.slice(3), data);
   }, ok => cb.link && cb.link(ok));
   function join(j) { lastPing = performance.now(); if (j.id !== guestId) { guestId = j.id; cb.join && cb.join(); } }
+  // 일꾼이 안 되는 브라우저면 예전처럼 화면 쪽에서 직접 보냄
+  let wk = makePoster(), wkDone = null;
+  const wkFin = () => { const f = wkDone; wkDone = null; if (f) f(); };
+  if (wk) { wk.onmessage = wkFin; wk.onerror = () => { wk = null; wkFin(); }; }
+  function put(s) {
+    if (!wk) return req('PUT', code + '/h', s).catch(() => {});
+    return new Promise(res => {
+      const tm = setTimeout(() => { if (wkDone === fin) wkFin(); }, 8000);   // 답이 너무 늦으면 다음 것을 보냄
+      const fin = () => { clearTimeout(tm); res(); };
+      wkDone = fin;
+      wk.postMessage([url(code + '/h') + '?print=silent', JSON.stringify(s)]);
+    });
+  }
   // 화면 상태 보내기: 앞 전송이 안 끝났으면 가장 최근 것만 남겨 두었다가 보냄
   function send(s) {
     if (closed) return;
     if (busy) { pend = s; return; }
     busy = true;
-    req('PUT', code + '/h', s).catch(() => {}).finally(() => { busy = false; if (pend && !closed) { const n = pend; pend = null; send(n); } });
+    put(s).finally(() => { busy = false; if (pend && !closed) { const n = pend; pend = null; send(n); } });
   }
   return {
     role: 'host', me: 0, code, send,
     hasGuest: () => !!guestId,
     guestAlive: () => !!guestId && performance.now() - lastPing < 7000,
-    close() { closed = true; es.close(); req('DELETE', code).catch(() => {}); },
+    close() { closed = true; es.close(); if (wk) wk.terminate(); wk = null; wkFin(); req('DELETE', code).catch(() => {}); },
   };
 }
 
