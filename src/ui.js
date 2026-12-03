@@ -96,6 +96,7 @@ const SFX = {
   rico:    [.1,  .15, () => tone(1600, 2400, .08, 'triangle', .05)],
   split:   [.12, .15, () => { tone(900, 500, .08, 'square', .03); noise(.07, .08, 3000, 1200, 'bandpass'); }],
   exec:    [.15, .35, () => { noise(.18, .2, 6000, 800, 'bandpass'); tone(300, 90, .25, 'sawtooth', .07); }],
+  awaken:  [.4,  1,   () => { notes([523, 784, 1047, 1568], .08, 'triangle', .1, .08); tone(2093, 3136, .5, 'sine', .04, .3); noise(.5, .05, 8000, 5000, 'highpass', .25); }],
   card:    [.3,  .5,  () => { noise(.12, .12, 3000, 1200, 'bandpass'); notes([660, 880, 1175], .07, 'triangle', .09, .07); }],
   win:     [2,   1.2, () => notes([523, 659, 784, 1047], .15, 'triangle', .14, .15)],
   lose:    [2,   1.4, () => notes([392, 330, 262, 196], .22, 'triangle', .14, .22)],
@@ -1029,6 +1030,7 @@ function drawFancyTower(t, now) {
     ctx.moveTo(x - s * .34, y - s * .2); ctx.lineTo(x + s * .34, y - s * .2); ctx.moveTo(x - s * .34, y + s * .15); ctx.lineTo(x + s * .34, y - s * .5); ctx.stroke();
     return;
   }
+  if (t.awk) awGlow(t, x, y, now);
   ctx.drawImage(P.back, dx, dy, P.w, P.h);
   T.live(t, x, y, s, P, now);
   if (P.front) ctx.drawImage(P.front, dx, dy, P.w, P.h);
@@ -1040,6 +1042,17 @@ function drawFancyTower(t, now) {
     ctx.fillStyle = 'rgba(0,0,0,.35)'; ctx.beginPath(); ctx.arc(x, y - s * .3, s * .45, 0, 7); ctx.fill();
     drawSprite('🔨', x + Math.sin(now * 12) * s * .05, y - s * .3, s * .38);
   }
+}
+// 각성한 탑: 금빛 테두리가 빛나고 발밑에 빛
+function awGlow(t, x, y, now) {
+  const a = .55 + Math.sin(now * 4 + t.id) * .3, s = ts;
+  glow(x, y - s * .15, Math.round(s * .9), 'rgba(255,214,64,.6)', 'rgba(255,214,64,0)');
+  ctx.globalAlpha = a; ctx.strokeStyle = '#ffd740'; ctx.lineWidth = Math.max(2.5, s * .09);
+  rr(X(t.c) + 1.5, Y(t.r) + 1.5, s - 3, s - 3, s * .16); ctx.stroke();
+  ctx.globalAlpha = a * .45; ctx.lineWidth = Math.max(5, s * .2); ctx.stroke(); ctx.globalAlpha = 1;
+  // 반짝이 두 개
+  for (let i = 0; i < 2; i++) { const q = (now * .7 + i * .5 + t.id * .13) % 1; ctx.globalAlpha = 1 - q; ctx.fillStyle = '#fffde7'; ctx.beginPath(); ctx.arc(x + (i ? .3 : -.3) * s, y - s * (.2 + q * .9), Math.max(1.5, s * .05), 0, 7); ctx.fill(); }
+  ctx.globalAlpha = 1;
 }
 // 칩 끼운 탑: 오른쪽 아래 작은 보석 + Lv 점
 function chipBadge(t, x, y) {
@@ -1441,6 +1454,13 @@ function handleEvents() {
         else if (e.k === 'split') { if (e.pts && e.pts.length) addFx({ k: 'cline', col, fan: true, x: e.x, y: e.y, pts: e.pts, max: .3 }); sfx('split'); }
         else { addFx({ k: 'slash', x: e.x, y: e.y, max: .4 }); addText(e.x, e.y - .2, '처형!', '#ff5252', 1.1); sfx('exec'); }
         break; }
+      case 'awaken': {
+        const t = e.t || g.towers.find(q => q.id === e.tid);
+        const x = t ? t.x : e.x, y = t ? t.y : e.y, nm = t ? (t.evo >= 0 ? (t.et >= 2 ? EVO[t.type][t.evo].t2.name : EVO[t.type][t.evo].name) : TOWER[t.type].name) : '';
+        addFx({ k: 'ring', x, y, max: .8, col: '#ffd740' }); addFx({ k: 'ring', x, y, max: 1.2, col: '#fff59d' });
+        addText(x, y - .4, '✨ 각성!', mineEv(e) ? '#ffd740' : OWN_COL[e.o], 1.4);
+        if (mineEv(e)) banner(`✨ ${nm} 각성!`, L.AWAKEN[e.k].desc, false, 2.4);
+        sfx('awaken'); popSig = ''; break; }
       case 'cards': banner('🃏 카드 고르기!', '마음에 드는 카드 1장을 고르세요', false, 1.6); cardSig = ''; sfx('card'); break;
       case 'card': {
         const f = cardInfo(e), extra = e.gold ? ` +${e.gold}G` : e.chip != null ? ` → ${L.CHIP[L.CHIPS[e.chip]].icon}${L.CHIP[L.CHIPS[e.chip]].name} 칩` : '';
@@ -1650,13 +1670,27 @@ function renderPop() {
   const html = `<div class="ph"><span class="pic">${towerIcon(t)}</span><span class="pn"><b>${E1 ? E1.name : T.name}</b> <em>${stageOf(t)}단계</em>${g.mp ? ` <em style="color:${OWN_COL[t.owner]}">${other ? OWN_NAME[t.owner] + ' 탑' : '내 탑'}</em>` : ''}<br><span class="ps">${ks[0]} <b>${ks[1]}</b>${buff}${chipTxt} · ${T.noAtk ? (T.mine ? `번 골드 ${Math.round(t.earned)}G` : `범위 ${s.range.toFixed(1)}`) : `사거리 ${s.range.toFixed(1)} · 처치 ${t.kills}`}</span></span><button class="px" data-a="x">✕</button></div>
 <div class="pbar${busy ? '' : ' hide'}"><div class="pf ${t.state === 'build' ? 'bd' : 'ug'}"></div><span class="pt"></span></div>
 <div class="tree"><div class="lvrow">${lvChip(1)}<span class="sep">›</span>${lvChip(2)}<span class="sep">›</span>${lvChip(3)}<span class="sep">› 진화 ▼</span></div><div class="brs">${brs}</div></div>
-<div class="pd">${desc}</div>
+<div class="pd">${desc}</div>${awRow(t)}
 <div class="prow"><button class="pm${mainDis ? ' dis' : ''} ${mainCls}" data-a="up">${main}</button>${freeB}${tgt}${sell}</div>
 <div class="pg"><span class="pgl">모든 탑 강화</span>${glob}</div>`;
   if (html !== popSig) { popSig = html; popEl.innerHTML = html; popPos = ''; }
   if (!popEl.classList.contains('show')) popEl.classList.add('show');
   placePop();
   updatePopBar();
+}
+// 각성 퀘스트 줄 (협동). 숫자·막대는 updatePopBar에서 바꿈 (창을 다시 만들지 않게)
+const fmtN = v => Math.floor(v).toLocaleString('ko-KR');
+function awRow(t) {
+  if (!g.mp || !L.FEAT.awaken || t.state === 'build') return '';
+  const A = L.AWAKEN[t.type];
+  if (t.awk) return `<div class="aw on">✨ 각성 완료! ${A.desc}</div>`;
+  return `<div class="aw"><span class="awt">✨ 각성 · ${A.qn} <b></b></span><span class="awb"><i></i></span></div>`;
+}
+function updateAw() {
+  const el = popEl.querySelector('.aw:not(.on)'); if (!el || !sel) return;
+  const A = L.AWAKEN[sel.type], v = Math.min(sel.ap || 0, A.goal), txt = `${fmtN(v)} / ${fmtN(A.goal)}`;
+  const b = el.querySelector('b'); if (b.textContent !== txt) b.textContent = txt;
+  el.querySelector('i').style.width = (v / A.goal * 100).toFixed(1) + '%';
 }
 // 창 위치: 탑이 위쪽이면 탑 아래에, 아래쪽이면 탑 위에. 맵 안에서 넘치지 않게.
 function placePop() {
@@ -1672,6 +1706,7 @@ function placePop() {
 }
 function updatePopBar() {
   if (!sel || sel.dead || !popEl.classList.contains('show')) return;
+  if (g.mp) updateAw();
   const bar = popEl.querySelector('.pbar'); if (!bar) return;
   const t = sel;
   if (t.state === 'ready') { if (!bar.classList.contains('hide')) popSig = ''; return; }
@@ -1912,7 +1947,7 @@ function tapItem(t) {
   if (!g.canItem(me, it.k, t, it.c)) {
     toast(it.k === 'free' ? (t.et >= 2 ? '이미 최종 단계예요' : '공사가 끝난 탑만 돼요')
       : it.k === 'chip' ? (TOWER[t.type].noAtk ? '금광·깃발탑에는 못 끼워요' : t.lv < 3 ? '3단계 이상 탑만 끼울 수 있어요' : t.state === 'build' ? '공사가 끝나야 해요' : '이미 최대 Lv이에요')
-      : '이미 각성한 탑이에요');
+      : t.state === 'build' ? '공사가 끝나야 해요' : '이미 각성한 탑이에요');
     return;
   }
   if (doCmd({ a: 'item', k: it.k, c: it.c, id: t.id })) { itemMode = null; invSig = ''; handleEvents(); }

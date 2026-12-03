@@ -212,6 +212,12 @@ button{font-family:inherit;cursor:pointer;color:inherit}
 #inv button{height:30px;border:2px solid #7dff8a;border-radius:15px;background:rgba(30,60,30,.92);font-weight:900;font-size:12.5px;padding:0 9px;white-space:nowrap;box-shadow:0 2px 5px rgba(0,0,0,.5);animation:invg 1.6s infinite}
 #inv button.on{background:linear-gradient(#43a047,#1b5e20);border-color:#fff59d}
 @keyframes invg{50%{box-shadow:0 0 10px #7dff8a}}
+#pop .aw{display:flex;align-items:center;gap:5px;margin-top:3px;font-size:11px;font-weight:800;color:#ffe082;background:#1e160c;border:1px solid #6b5230;border-radius:7px;padding:1px 6px;white-space:nowrap;overflow:hidden}
+#pop .aw .awt{flex-shrink:0}
+#pop .aw .awt b{color:#fff}
+#pop .aw .awb{flex:1;height:8px;min-width:30px;background:#3a2a18;border-radius:4px;overflow:hidden}
+#pop .aw .awb i{display:block;height:100%;width:0;background:linear-gradient(90deg,#ff9800,#ffeb3b)}
+#pop .aw.on{color:#fff59d;border-color:#ffd54f;background:linear-gradient(90deg,#5a4512,#2e2208);box-shadow:0 0 8px rgba(255,213,79,.5) inset;text-overflow:ellipsis;display:block}
 #pop .pb.free{border-color:#7dff8a;background:linear-gradient(#2e7d32,#1b4d1e)}
 /* 가로 화면(PC·태블릿): 오른쪽에 명령판 */
 body.land{display:grid;grid-template-columns:1fr 330px;grid-template-rows:1fr}

@@ -212,6 +212,12 @@ button{font-family:inherit;cursor:pointer;color:inherit}
 #inv button{height:30px;border:2px solid #7dff8a;border-radius:15px;background:rgba(30,60,30,.92);font-weight:900;font-size:12.5px;padding:0 9px;white-space:nowrap;box-shadow:0 2px 5px rgba(0,0,0,.5);animation:invg 1.6s infinite}
 #inv button.on{background:linear-gradient(#43a047,#1b5e20);border-color:#fff59d}
 @keyframes invg{50%{box-shadow:0 0 10px #7dff8a}}
+#pop .aw{display:flex;align-items:center;gap:5px;margin-top:3px;font-size:11px;font-weight:800;color:#ffe082;background:#1e160c;border:1px solid #6b5230;border-radius:7px;padding:1px 6px;white-space:nowrap;overflow:hidden}
+#pop .aw .awt{flex-shrink:0}
+#pop .aw .awt b{color:#fff}
+#pop .aw .awb{flex:1;height:8px;min-width:30px;background:#3a2a18;border-radius:4px;overflow:hidden}
+#pop .aw .awb i{display:block;height:100%;width:0;background:linear-gradient(90deg,#ff9800,#ffeb3b)}
+#pop .aw.on{color:#fff59d;border-color:#ffd54f;background:linear-gradient(90deg,#5a4512,#2e2208);box-shadow:0 0 8px rgba(255,213,79,.5) inset;text-overflow:ellipsis;display:block}
 #pop .pb.free{border-color:#7dff8a;background:linear-gradient(#2e7d32,#1b4d1e)}
 /* 가로 화면(PC·태블릿): 오른쪽에 명령판 */
 body.land{display:grid;grid-template-columns:1fr 330px;grid-template-rows:1fr}
@@ -283,6 +289,7 @@ const CFG = {
   windBossSlow: .3,             // 보스는 못 날리는 대신 1초 동안 느리게
   endlessGrowth: 1.14,          // 무한 모드 31웨이브부터 웨이브마다 추가 체력 배수
   mpSpd: 1.2,                   // 협동 큰 맵: 길이 길어서 적이 조금 더 빠름
+  mpHp: 1.15,                   // 협동: 카드·칩·각성이 있어서 적 체력 조금 더
 };
 
 // ===== 난이도 (적 체력·속도 배율, 맵·타워는 그대로) =====
@@ -462,7 +469,21 @@ const CHIP_N = {
   exec:   { thr: [.12, .18, .25], boss: [.04, .06, .08] },
 };
 // 아직 안 넣은 기능은 카드에서 빠짐 (단계별로 켬)
-const FEAT = { chip: true, awaken: false };
+const FEAT = { chip: true, awaken: true };
+// 각성 퀘스트 (협동 무한만): 탑마다 전투 목표(q)를 goal만큼 채우면 자동 각성 (한 번, 팔면 사라짐)
+// q: kills 처치 · dmg 누적 피해 · slow 냉기 적중 · stack 독 중첩 · push 날려 보냄 · stun 멈춤 · gold 번 골드 · waves 지켜 낸 웨이브
+const AWAKEN = {
+  arrow:     { q:'kills', goal:80,   qn:'처치',           desc:'공격 속도 +40% · 치명타 +15%',      eff: s => { s.rate *= 1.4; s.crit += .15; if (s.critMul < 2) s.critMul = 2; } },
+  cannon:    { q:'dmg',   goal:50000, qn:'누적 피해',      desc:'폭발 범위 +40% · 피해 +30%',        eff: s => { s.splash = (s.splash || .6) * 1.4; s.dmg *= 1.3; } },
+  frost:     { q:'slow',  goal:900,   qn:'냉기 적중',      desc:'감속 +15%p · 25% 확률로 1초 얼림',  eff: s => { s.slow = Math.min(.8, s.slow + .15); s.freeze = Math.max(s.freeze, .25); s.freezeT = Math.max(s.freezeT, 1); } },
+  magic:     { q:'dmg',   goal:45000, qn:'누적 피해',      desc:'피해 +50% · 보스 피해 +1배',        eff: s => { s.dmg *= 1.5; s.bossMul += 1; } },
+  poison:    { q:'stack', goal:220,   qn:'독 묻힌 횟수',   desc:'독 피해 +60% · 최대 중첩 +5',       eff: s => { s.dot *= 1.6; s.maxStack += 5; } },
+  lightning: { q:'kills', goal:70,   qn:'처치',           desc:'번개 +1개 · 피해 +25%',             eff: s => { s.multi += 1; s.dmg *= 1.25; } },
+  wind:      { q:'push',  goal:450,   qn:'날려 보낸 횟수', desc:'날리는 거리 +50% · 피해 +40%',      eff: s => { s.wind *= 1.5; s.dmg *= 1.4; } },
+  quake:     { q:'stun',  goal:250,   qn:'멈추게 한 적',   desc:'멈춤 시간 +50% · 피해 +40%',        eff: s => { s.stunAll *= 1.5; s.dmg *= 1.4; } },
+  mine:      { q:'gold',  goal:600,  qn:'번 골드',        desc:'웨이브 골드 +60%',                  eff: s => { s.mine *= 1.6; } },
+  flag:      { q:'waves', goal:8,     qn:'지켜 낸 웨이브', desc:'강화량 +15%p · 범위 +0.5',          eff: s => { s.bd += .15; if (s.bs) s.bs += .1; s.range += .5; } },
+};
 
 // ===== 길 계산 (맵마다 따로) =====
 function makeMap(cols, rows, pts0, decor) {
@@ -599,16 +620,18 @@ function createGame(seed, diff, opts) {
     let bd = 0, bs = 0, br = 0;
     for (const f of g.towers) {
       if (f === t || f.state !== 'ready' || !TOWER[f.type].aura) continue;
-      const fs = f._s || (f._s = statsOf(f.type, f.lv, f.evo, P(f.owner).glob, f.et));
+      const fs = f._s || (f._s = baseStats(f));
       const dx = f.x - t.x, dy = f.y - t.y;
       if (dx * dx + dy * dy > fs.range * fs.range + .01) continue;
       if (fs.bd > bd) bd = fs.bd; if (fs.bs > bs) bs = fs.bs; if (fs.br > br) br = fs.br;
     }
     return bd || bs || br ? { bd, bs, br } : null;
   }
+  // 각성한 탑은 각성 효과를 더함 (혼자 하기는 각성이 없어 그대로)
+  function baseStats(t) { const s = statsOf(t.type, t.lv, t.evo, P(t.owner).glob, t.et); if (t.awk) AWAKEN[t.type].eff(s); return s; }
   g.stats = t => {
     if (t._s) return t._s;
-    const s = statsOf(t.type, t.lv, t.evo, P(t.owner).glob, t.et);
+    const s = baseStats(t);
     if (!s.noAtk) { const a = auraFor(t); if (a) { s.dmg *= 1 + a.bd; s.dot *= 1 + a.bd; s.rate *= 1 + a.bs; s.range += a.br; s.buff = a; } }
     return (t._s = s);
   };
@@ -617,7 +640,7 @@ function createGame(seed, diff, opts) {
     const B = TOWER[type], p = P(o);
     if (!B || over() || !g.tileFree(c, r) || p.gold < B.cost) return null;
     p.gold -= B.cost;
-    const t = { id: g.nid++, type, c, r, x: c + .5, y: r + .5, lv: 1, evo: -1, et: 0, spent: B.cost, state: 'build', bt: 0, btMax: B.build, cd: 0, tgt: 0, kills: 0, dmg: 0, earned: 0, ang: -Math.PI / 2, _s: null, owner: o || 0 };
+    const t = { id: g.nid++, type, c, r, x: c + .5, y: r + .5, lv: 1, evo: -1, et: 0, spent: B.cost, state: 'build', bt: 0, btMax: B.build, cd: 0, tgt: 0, kills: 0, dmg: 0, earned: 0, ang: -Math.PI / 2, _s: null, owner: o || 0, ap: 0, awk: false };
     g.towers.push(t); g.occ.set(r * COLS + c, t); ev('place', { t });
     return t;
   };
@@ -668,7 +691,7 @@ function createGame(seed, diff, opts) {
   // ===== 스킬 =====
   // 난이도 배율은 1웨이브 1배 → 30웨이브에 DF.hp배까지 점점 커진다 (초반은 비슷하게)
   const dMul = (v, w) => 1 + (v - 1) * Math.min(1, (w - 1) / 29);
-  const waveHp = () => CFG.hpBase * Math.pow(CFG.hpGrowth, Math.max(1, g.wave) - 1) * dMul(DF.hp, Math.max(1, g.wave)) * (g.wave > 30 ? Math.pow(CFG.endlessGrowth, g.wave - 30) : 1);
+  const waveHp = () => CFG.hpBase * Math.pow(CFG.hpGrowth, Math.max(1, g.wave) - 1) * dMul(DF.hp, Math.max(1, g.wave)) * (g.wave > 30 ? Math.pow(CFG.endlessGrowth, g.wave - 30) : 1) * (g.mp ? CFG.mpHp : 1);
   g.canSkill = (k, o) => !over() && g.phase === 'wave' && P(o).sk[k].cd <= 0 && g.enemies.length > 0;
   function meteorSpot() {
     let best = null, bn = 0; const R2 = SKILL.meteor.r * SKILL.meteor.r;
@@ -813,6 +836,15 @@ function createGame(seed, diff, opts) {
     else t.chip = { c, lv: Math.min(3, n || 1) };
     return true;
   };
+  // 각성 진행
+  const awOn = () => g.mp && FEAT.awaken;
+  function aw(t, q, v) {
+    if (!t || t.awk || !awOn()) return;
+    const A = AWAKEN[t.type]; if (A.q !== q) return;
+    t.ap += v; if (t.ap >= A.goal) awaken(t);
+  }
+  function awaken(t) { t.awk = true; t.ap = AWAKEN[t.type].goal; dirty(); ev('awaken', { t, o: t.owner, x: t.x, y: t.y, k: t.type }); }
+  g.accelAdd = t => { if (t.awk || !awOn()) return false; t.ap += AWAKEN[t.type].goal * CARD_CFG.accel; if (t.ap >= AWAKEN[t.type].goal) awaken(t); return true; };
   g.resetSkill = (o, k) => {
     const p = P(o);
     if (!g.mp || !SKILL[k] || p.rs <= 0 || p.sk[k].cd <= 0 || over()) return false;
@@ -838,7 +870,7 @@ function createGame(seed, diff, opts) {
   }
   function spawn(type) {
     const D = ENEMY[type], w = g.wave;
-    const hp = CFG.hpBase * Math.pow(CFG.hpGrowth, w - 1) * D.hp * dMul(DF.hp, w) * (w > 30 ? Math.pow(CFG.endlessGrowth, w - 30) : 1);
+    const hp = CFG.hpBase * Math.pow(CFG.hpGrowth, w - 1) * D.hp * dMul(DF.hp, w) * (w > 30 ? Math.pow(CFG.endlessGrowth, w - 30) : 1) * (g.mp ? CFG.mpHp : 1);
     const e = { id: g.nid++, type, hp, max: hp, armor: D.armor, spd: D.spd * dMul(DF.spd, w) * (g.mp ? CFG.mpSpd : 1), vuln: 0, vulnT: 0, iceT: 0, kn: 0, wk: 0, simm: 0, dist: 0, x: 0, y: 0, dx: 0, dy: 1,
       slow: 0, slowT: 0, stun: 0, pn: 0, pd: 0, pt: 0, bd: 0, bt: 0, lives: D.lives, boss: !!D.boss, size: D.size,
       bounty: D.gold * CFG.goldBase * Math.pow(CFG.goldGrowth, w - 1), wob: rnd() * 6.28, hitT: 0 };
@@ -853,7 +885,7 @@ function createGame(seed, diff, opts) {
     if (e.boss && s) amt *= s.bossMul;
     if (e.vulnT > 0) amt *= 1 + e.vuln;
     e.hp -= amt; e.hitT = .12;
-    if (src) src.dmg += amt;
+    if (src) { src.dmg += amt; aw(src, 'dmg', amt); }
     if (!(flags & 1)) ev('hit', { x: e.x, y: e.y, v: amt, crit: !!(flags & 2) });
     if (e.hp <= 0) kill(e, src);
   }
@@ -872,7 +904,8 @@ function createGame(seed, diff, opts) {
     const gold = Math.max(1, Math.round(base * (1 + bm)));
     const mine = Math.max(1, Math.round(base));
     if (bt) { const extra = gold - mine; bt.earned += extra; P(bt.owner).mineGold += extra; P(bt.owner).gold += extra; }
-    p.gold += bt ? mine : gold; g.kills++; p.kills++; if (src) src.kills++;
+    p.gold += bt ? mine : gold; g.kills++; p.kills++; if (src) { src.kills++; aw(src, 'kills', 1); }
+    if (bt) aw(bt, 'gold', gold - mine);
     ev('kill', { x: e.x, y: e.y, gold, boss: e.boss, etype: e.type, o });
   }
   function poison(e, s) {
@@ -880,16 +913,16 @@ function createGame(seed, diff, opts) {
     e.pn = Math.min(e.pn + 1, Math.max(s.maxStack, 1)); e.pd = Math.max(e.pd, s.dot); e.pt = s.dotT;
   }
   // 맞았을 때 붙는 효과 (독·기절·감속·방어 파괴·약화·넉백·바람)
-  function onHit(e, s) {
+  function onHit(e, s, src) {
     if (e.dead) return;
-    if (s.dot) poison(e, s);
+    if (s.dot) { poison(e, s); aw(src, 'stack', 1); }
     if (s.stun && e.simm <= 0 && rnd() < s.stun) e.stun = Math.max(e.stun, s.stunT);
     if (s.slow && !s.pulse && (s.slow >= e.slow || e.slowT <= 0)) { e.slow = s.slow; e.slowT = s.slowT; }
     if (s.shred) e.armor = Math.max(0, e.armor - s.shred);
     if (s.vuln && (s.vuln >= e.vuln || e.vulnT <= 0)) { e.vuln = s.vuln; e.vulnT = 2; }
     if (s.knock && !e.boss && e.kn < CFG.maxKnock && rnd() < s.knock) { e.dist = Math.max(0, e.dist - s.knockD); e.kn++; }
-    if (s.wind && !e.boss && e.wk < CFG.maxWind) { e.dist = Math.max(0, e.dist - s.wind); e.wk++; }
-    else if (s.wind && e.boss && (e.slow <= CFG.windBossSlow || e.slowT <= 0)) { e.slow = CFG.windBossSlow; e.slowT = Math.max(e.slowT, 1); }
+    if (s.wind && !e.boss && e.wk < CFG.maxWind) { e.dist = Math.max(0, e.dist - s.wind); e.wk++; aw(src, 'push', 1); }
+    else if (s.wind && e.boss && (e.slow <= CFG.windBossSlow || e.slowT <= 0)) { e.slow = CFG.windBossSlow; e.slowT = Math.max(e.slowT, 1); aw(src, 'push', 1); }
   }
   function inRange(x, y, R, out) {
     out.length = 0; const R2 = R * R;
@@ -913,7 +946,8 @@ function createGame(seed, diff, opts) {
         hurt(e, s.dmg, s, t, 1);
         if (s.slow >= e.slow || e.slowT <= 0) { e.slow = s.slow; e.slowT = s.slowT; }
         if (s.freeze && e.simm <= 0 && rnd() < s.freeze) e.stun = Math.max(e.stun, s.freezeT);
-        if (s.vuln) onHit(e, s);
+        if (s.vuln) onHit(e, s, t);
+        aw(t, 'slow', 1);
       }
       ev('pulse', { x: t.x, y: t.y, r: s.range, ice: s.freeze > 0 });
       if (t.chip) { const e0 = best(L, t.tgt); if (e0) chipProc(t, e0, s.dmg, e0.x, e0.y); }
@@ -924,7 +958,7 @@ function createGame(seed, diff, opts) {
       for (const e of L) {
         hurt(e, s.dmg, s, t, 1);
         if (e.dead) continue;
-        if (s.stunAll && e.simm <= 0) e.stun = Math.max(e.stun, e.boss ? s.stunAll * .6 : s.stunAll);
+        if (s.stunAll && e.simm <= 0) { e.stun = Math.max(e.stun, e.boss ? s.stunAll * .6 : s.stunAll); aw(t, 'stun', 1); }
         if (s.shred) e.armor = Math.max(0, e.armor - s.shred);
         if (s.burn) { e.bd = Math.max(e.bd, s.dmg * s.burn); e.bt = 2; }
       }
@@ -940,7 +974,7 @@ function createGame(seed, diff, opts) {
       for (const e0 of targets) {
         const x = e0.x, y = e0.y;
         ev('strike', { x, y, r: s.splash, stun: s.stun > 0 });
-        for (const e of inRange(x, y, s.splash, tmp2)) { hurt(e, s.dmg, s, t, e === e0 ? 0 : 1); onHit(e, s); }
+        for (const e of inRange(x, y, s.splash, tmp2)) { hurt(e, s.dmg, s, t, e === e0 ? 0 : 1); onHit(e, s, t); }
         if (t.chip) chipProc(t, e0, s.dmg, x, y);
       }
       return true;
@@ -1024,11 +1058,11 @@ function createGame(seed, diff, opts) {
       ev('boom', { x: p.tx, y: p.ty, r: s.splash, kind: p.kind });
       for (const e of inRange(p.tx, p.ty, s.splash, tmp2)) {
         hurt(e, p.dmg, s, p.src, e === p.e ? (p.crit ? 2 : 0) : 1);
-        onHit(e, s);
+        onHit(e, s, p.src);
       }
     } else if (p.e && !p.e.dead) {
       hurt(p.e, p.dmg, s, p.src, p.crit ? 2 : 0);
-      onHit(p.e, s);
+      onHit(p.e, s, p.src);
     }
     if (p.src && p.src.chip && !p.src.dead) chipProc(p.src, p.e, p.dmg, p.tx, p.ty);
   }
@@ -1106,7 +1140,9 @@ function createGame(seed, diff, opts) {
         if (t.state === 'build' || !TOWER[t.type].mine) continue;
         const s = g.stats(t), jp = s.jp > 0 && rnd() < s.jp, v = Math.round(s.mine * (jp ? s.jpMul : 1));
         P(t.owner).gold += v; t.earned += v; P(t.owner).mineGold += v; ev('mine', { x: t.x, y: t.y, gold: v, jp, o: t.owner });
+        aw(t, 'gold', v);
       }
+      if (awOn()) for (const t of g.towers) if (t.state === 'ready' && TOWER[t.type].aura) aw(t, 'waves', 1);
       if (g.wave >= g.maxWave) { g.phase = 'won'; ev('won'); }
       else if (g.mp && g.wave % CARD_CFG.every === 0) startCards();
       else { g.phase = 'break'; g.timer = CFG.breakTime; }
@@ -1115,7 +1151,7 @@ function createGame(seed, diff, opts) {
   return g;
 }
 
-const API = { CARD, CARDS, CARD_CFG, CHIP, CHIPS, CHIP_N, FEAT, STEP, MAP, BIG, COLS, ROWS, CFG, DIFF, DIFFS, SKILL, SKILLS, ENEMY, TOWER, TYPES, UPG, EVO, GLOBAL, TARGETS, PATH, DECOR, DECOR_SET, BUILDABLE, posAt, waveInfo, statsOf, createGame };
+const API = { AWAKEN, CARD, CARDS, CARD_CFG, CHIP, CHIPS, CHIP_N, FEAT, STEP, MAP, BIG, COLS, ROWS, CFG, DIFF, DIFFS, SKILL, SKILLS, ENEMY, TOWER, TYPES, UPG, EVO, GLOBAL, TARGETS, PATH, DECOR, DECOR_SET, BUILDABLE, posAt, waveInfo, statsOf, createGame };
 root.TDLogic = API;
 })(typeof window !== 'undefined' ? window : globalThis);
 
@@ -1240,7 +1276,7 @@ async function join(code, cb) {
 
 // ===== 화면 상태 만들기 (방장) =====
 // 효과용 사건: 탑 같은 큰 객체 대신 번호만, 좌표는 소수 둘째 자리까지
-const KEEP = new Set(['kill', 'boom', 'pulse', 'chain', 'strike', 'quake', 'flame', 'mine', 'place', 'work', 'done', 'sold', 'leak', 'boss', 'wave', 'clear', 'bonus', 'firstReady', 'skill', 'shot', 'global', 'hit', 'won', 'lost', 'cards', 'card', 'item', 'rs', 'chip']);
+const KEEP = new Set(['kill', 'boom', 'pulse', 'chain', 'strike', 'quake', 'flame', 'mine', 'place', 'work', 'done', 'sold', 'leak', 'boss', 'wave', 'clear', 'bonus', 'firstReady', 'skill', 'shot', 'global', 'hit', 'won', 'lost', 'cards', 'card', 'item', 'rs', 'chip', 'awaken']);
 function packEvent(e) {
   if (!KEEP.has(e.type)) return null;
   const o = {};
@@ -1261,7 +1297,7 @@ function encode(g, ex) {
       p.rs || 0, ...SK.map(k => p.sx ? p.sx[k] : 0), ...SK.map(k => p.sxw ? p.sxw[k] : 0), invEnc(p.inv)]),
     C: g.phase === 'cards' && g.cards ? [g.cards.hand.map(h => h.map(c => [CK.indexOf(c.k), c.r, c.v])), g.cards.pick] : 0,
     T: g.towers.map(t => [t.id, TYPES.indexOf(t.type), t.c, t.r, t.lv, t.evo, t.et, ST.indexOf(t.state), r2(t.bt), t.btMax, t.tgt, t.owner, t.kills, r2(t.ang), t.spent, Math.round(t.earned),
-      t.pend ? (t.pend.lv || 0) : -1, t.pend && t.pend.evo != null ? t.pend.evo : -1, t.pend ? (t.pend.et || 0) : 0, r2(t.cd), t.chip ? t.chip.c * 4 + t.chip.lv : -1]),
+      t.pend ? (t.pend.lv || 0) : -1, t.pend && t.pend.evo != null ? t.pend.evo : -1, t.pend ? (t.pend.et || 0) : 0, r2(t.cd), t.chip ? t.chip.c * 4 + t.chip.lv : -1, t.awk ? -1 : Math.floor(t.ap || 0)]),
     E: g.enemies.filter(e => !e.dead).map(e => [e.id, EK.indexOf(e.type), r2(e.dist), Math.round(Math.max(0, e.hp) / e.max * 1000),
       (e.slow > 0 ? 1 : 0) | (e.bt > 0 ? 2 : 0) | (e.iceT > 0 ? 4 : 0) | (e.stun > 0 ? 8 : 0) | (e.hitT > 0 ? 16 : 0), Math.min(e.pn, 9)]),
     P: g.projs.map(p => [r2(p.x), r2(p.y), r2(p.tx), r2(p.ty), r2(p.sx), r2(p.sy), KINDS.indexOf(p.kind), p.evo, p.crit ? 1 : 0, p.chip == null ? -1 : p.chip]),
@@ -1292,6 +1328,7 @@ function apply(g, s, now) {
     t.bt = a[8]; t.btMax = a[9]; t.tgt = a[10]; t.owner = a[11]; t.kills = a[12]; t.ang = a[13]; t.spent = a[14]; t.earned = a[15];
     t.pend = a[16] >= 0 || a[17] >= 0 || a[18] ? { lv: a[16] > 0 ? a[16] : undefined, evo: a[17] >= 0 ? a[17] : undefined, et: a[18] || undefined } : null;
     t.cd = a[19]; t._s = null; t.chip = a[20] >= 0 ? { c: a[20] >> 2, lv: a[20] & 3 } : null;
+    t.awk = a[21] === -1; t.ap = t.awk ? L.AWAKEN[t.type].goal : a[21] || 0;
     list.push(t); g.occ.set(t.r * g.map.COLS + t.c, t);
   }
   for (const t of old.values()) t.dead = true;
@@ -1439,6 +1476,7 @@ const SFX = {
   rico:    [.1,  .15, () => tone(1600, 2400, .08, 'triangle', .05)],
   split:   [.12, .15, () => { tone(900, 500, .08, 'square', .03); noise(.07, .08, 3000, 1200, 'bandpass'); }],
   exec:    [.15, .35, () => { noise(.18, .2, 6000, 800, 'bandpass'); tone(300, 90, .25, 'sawtooth', .07); }],
+  awaken:  [.4,  1,   () => { notes([523, 784, 1047, 1568], .08, 'triangle', .1, .08); tone(2093, 3136, .5, 'sine', .04, .3); noise(.5, .05, 8000, 5000, 'highpass', .25); }],
   card:    [.3,  .5,  () => { noise(.12, .12, 3000, 1200, 'bandpass'); notes([660, 880, 1175], .07, 'triangle', .09, .07); }],
   win:     [2,   1.2, () => notes([523, 659, 784, 1047], .15, 'triangle', .14, .15)],
   lose:    [2,   1.4, () => notes([392, 330, 262, 196], .22, 'triangle', .14, .22)],
@@ -2372,6 +2410,7 @@ function drawFancyTower(t, now) {
     ctx.moveTo(x - s * .34, y - s * .2); ctx.lineTo(x + s * .34, y - s * .2); ctx.moveTo(x - s * .34, y + s * .15); ctx.lineTo(x + s * .34, y - s * .5); ctx.stroke();
     return;
   }
+  if (t.awk) awGlow(t, x, y, now);
   ctx.drawImage(P.back, dx, dy, P.w, P.h);
   T.live(t, x, y, s, P, now);
   if (P.front) ctx.drawImage(P.front, dx, dy, P.w, P.h);
@@ -2383,6 +2422,17 @@ function drawFancyTower(t, now) {
     ctx.fillStyle = 'rgba(0,0,0,.35)'; ctx.beginPath(); ctx.arc(x, y - s * .3, s * .45, 0, 7); ctx.fill();
     drawSprite('🔨', x + Math.sin(now * 12) * s * .05, y - s * .3, s * .38);
   }
+}
+// 각성한 탑: 금빛 테두리가 빛나고 발밑에 빛
+function awGlow(t, x, y, now) {
+  const a = .55 + Math.sin(now * 4 + t.id) * .3, s = ts;
+  glow(x, y - s * .15, Math.round(s * .9), 'rgba(255,214,64,.6)', 'rgba(255,214,64,0)');
+  ctx.globalAlpha = a; ctx.strokeStyle = '#ffd740'; ctx.lineWidth = Math.max(2.5, s * .09);
+  rr(X(t.c) + 1.5, Y(t.r) + 1.5, s - 3, s - 3, s * .16); ctx.stroke();
+  ctx.globalAlpha = a * .45; ctx.lineWidth = Math.max(5, s * .2); ctx.stroke(); ctx.globalAlpha = 1;
+  // 반짝이 두 개
+  for (let i = 0; i < 2; i++) { const q = (now * .7 + i * .5 + t.id * .13) % 1; ctx.globalAlpha = 1 - q; ctx.fillStyle = '#fffde7'; ctx.beginPath(); ctx.arc(x + (i ? .3 : -.3) * s, y - s * (.2 + q * .9), Math.max(1.5, s * .05), 0, 7); ctx.fill(); }
+  ctx.globalAlpha = 1;
 }
 // 칩 끼운 탑: 오른쪽 아래 작은 보석 + Lv 점
 function chipBadge(t, x, y) {
@@ -2784,6 +2834,13 @@ function handleEvents() {
         else if (e.k === 'split') { if (e.pts && e.pts.length) addFx({ k: 'cline', col, fan: true, x: e.x, y: e.y, pts: e.pts, max: .3 }); sfx('split'); }
         else { addFx({ k: 'slash', x: e.x, y: e.y, max: .4 }); addText(e.x, e.y - .2, '처형!', '#ff5252', 1.1); sfx('exec'); }
         break; }
+      case 'awaken': {
+        const t = e.t || g.towers.find(q => q.id === e.tid);
+        const x = t ? t.x : e.x, y = t ? t.y : e.y, nm = t ? (t.evo >= 0 ? (t.et >= 2 ? EVO[t.type][t.evo].t2.name : EVO[t.type][t.evo].name) : TOWER[t.type].name) : '';
+        addFx({ k: 'ring', x, y, max: .8, col: '#ffd740' }); addFx({ k: 'ring', x, y, max: 1.2, col: '#fff59d' });
+        addText(x, y - .4, '✨ 각성!', mineEv(e) ? '#ffd740' : OWN_COL[e.o], 1.4);
+        if (mineEv(e)) banner(`✨ ${nm} 각성!`, L.AWAKEN[e.k].desc, false, 2.4);
+        sfx('awaken'); popSig = ''; break; }
       case 'cards': banner('🃏 카드 고르기!', '마음에 드는 카드 1장을 고르세요', false, 1.6); cardSig = ''; sfx('card'); break;
       case 'card': {
         const f = cardInfo(e), extra = e.gold ? ` +${e.gold}G` : e.chip != null ? ` → ${L.CHIP[L.CHIPS[e.chip]].icon}${L.CHIP[L.CHIPS[e.chip]].name} 칩` : '';
@@ -2993,13 +3050,27 @@ function renderPop() {
   const html = `<div class="ph"><span class="pic">${towerIcon(t)}</span><span class="pn"><b>${E1 ? E1.name : T.name}</b> <em>${stageOf(t)}단계</em>${g.mp ? ` <em style="color:${OWN_COL[t.owner]}">${other ? OWN_NAME[t.owner] + ' 탑' : '내 탑'}</em>` : ''}<br><span class="ps">${ks[0]} <b>${ks[1]}</b>${buff}${chipTxt} · ${T.noAtk ? (T.mine ? `번 골드 ${Math.round(t.earned)}G` : `범위 ${s.range.toFixed(1)}`) : `사거리 ${s.range.toFixed(1)} · 처치 ${t.kills}`}</span></span><button class="px" data-a="x">✕</button></div>
 <div class="pbar${busy ? '' : ' hide'}"><div class="pf ${t.state === 'build' ? 'bd' : 'ug'}"></div><span class="pt"></span></div>
 <div class="tree"><div class="lvrow">${lvChip(1)}<span class="sep">›</span>${lvChip(2)}<span class="sep">›</span>${lvChip(3)}<span class="sep">› 진화 ▼</span></div><div class="brs">${brs}</div></div>
-<div class="pd">${desc}</div>
+<div class="pd">${desc}</div>${awRow(t)}
 <div class="prow"><button class="pm${mainDis ? ' dis' : ''} ${mainCls}" data-a="up">${main}</button>${freeB}${tgt}${sell}</div>
 <div class="pg"><span class="pgl">모든 탑 강화</span>${glob}</div>`;
   if (html !== popSig) { popSig = html; popEl.innerHTML = html; popPos = ''; }
   if (!popEl.classList.contains('show')) popEl.classList.add('show');
   placePop();
   updatePopBar();
+}
+// 각성 퀘스트 줄 (협동). 숫자·막대는 updatePopBar에서 바꿈 (창을 다시 만들지 않게)
+const fmtN = v => Math.floor(v).toLocaleString('ko-KR');
+function awRow(t) {
+  if (!g.mp || !L.FEAT.awaken || t.state === 'build') return '';
+  const A = L.AWAKEN[t.type];
+  if (t.awk) return `<div class="aw on">✨ 각성 완료! ${A.desc}</div>`;
+  return `<div class="aw"><span class="awt">✨ 각성 · ${A.qn} <b></b></span><span class="awb"><i></i></span></div>`;
+}
+function updateAw() {
+  const el = popEl.querySelector('.aw:not(.on)'); if (!el || !sel) return;
+  const A = L.AWAKEN[sel.type], v = Math.min(sel.ap || 0, A.goal), txt = `${fmtN(v)} / ${fmtN(A.goal)}`;
+  const b = el.querySelector('b'); if (b.textContent !== txt) b.textContent = txt;
+  el.querySelector('i').style.width = (v / A.goal * 100).toFixed(1) + '%';
 }
 // 창 위치: 탑이 위쪽이면 탑 아래에, 아래쪽이면 탑 위에. 맵 안에서 넘치지 않게.
 function placePop() {
@@ -3015,6 +3086,7 @@ function placePop() {
 }
 function updatePopBar() {
   if (!sel || sel.dead || !popEl.classList.contains('show')) return;
+  if (g.mp) updateAw();
   const bar = popEl.querySelector('.pbar'); if (!bar) return;
   const t = sel;
   if (t.state === 'ready') { if (!bar.classList.contains('hide')) popSig = ''; return; }
@@ -3255,7 +3327,7 @@ function tapItem(t) {
   if (!g.canItem(me, it.k, t, it.c)) {
     toast(it.k === 'free' ? (t.et >= 2 ? '이미 최종 단계예요' : '공사가 끝난 탑만 돼요')
       : it.k === 'chip' ? (TOWER[t.type].noAtk ? '금광·깃발탑에는 못 끼워요' : t.lv < 3 ? '3단계 이상 탑만 끼울 수 있어요' : t.state === 'build' ? '공사가 끝나야 해요' : '이미 최대 Lv이에요')
-      : '이미 각성한 탑이에요');
+      : t.state === 'build' ? '공사가 끝나야 해요' : '이미 각성한 탑이에요');
     return;
   }
   if (doCmd({ a: 'item', k: it.k, c: it.c, id: t.id })) { itemMode = null; invSig = ''; handleEvents(); }
