@@ -15,3 +15,12 @@ if H.evaluate("typeof __td.g().towers[0].ap") == 'number':
     H.evaluate(f"(() => {{ const g = __td.g(), t = g.towers.find(t => t.id === {tid}); g.accelAdd(t); g.accelAdd(t); g.accelAdd(t); }})()"); G.wait_for_timeout(1500)
     print('awaken host', H.evaluate(f"__td.g().towers.find(t => t.id === {tid}).awk"), '| guest', G.evaluate(f"__td.g().towers.find(t => t.id === {tid}).awk"))
 G.screenshot(path=f'{out}/c3_guest_chip.png')
+# 웨이브 중 탑 조준 방향·처치 수·각성 진행이 친구 화면에 맞게 오는지 (탑 정보는 바뀔 때만 따로 보냄)
+H.evaluate("(() => { const g = __td.g(); if (g.phase === 'cards') { g.pickCard(0, -1); g.pickCard(1, -1); } if (g.canCall()) g.callNext(); })()")
+G.wait_for_timeout(5000)
+hk = H.evaluate("__td.g().towers.map(t => [t.id, t.kills, Math.round(t.ang * 10)])"); gk = G.evaluate("__td.g().towers.map(t => [t.id, t.kills, Math.round(t.ang * 10)])")
+hm = {a[0]: a for a in hk}
+print('towers', len(hk), len(gk), '| kills mismatch', sum(1 for a in gk if abs(hm[a[0]][1] - a[1]) > 3), '| angle off >0.5rad', sum(1 for a in gk if abs(hm[a[0]][2] - a[2]) > 5))
+print('guest projectiles', G.evaluate("__td.g().projs.length"), 'with chip', G.evaluate("__td.g().projs.filter(p => p.chip >= 0).length"), '| host', H.evaluate("__td.g().projs.length"))
+print('guest ap sample', G.evaluate("__td.g().towers.slice(0,3).map(t => Math.round(t.ap))"), '| host', H.evaluate("__td.g().towers.slice(0,3).map(t => Math.round(t.ap))"))
+G.screenshot(path=f'{out}/c4_guest_wave.png')

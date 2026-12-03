@@ -2174,7 +2174,7 @@ async function startHost() {
     net = n; hostStarted = false; mpCode = n.code; renderMp(); roomChip();
   } catch (err) { mpErr = '연결 실패 · 인터넷을 확인해 주세요'; renderMp(); }
 }
-let hostStarted = false, linkOk = true;
+let hostStarted = false, linkOk = true, enc = null, lastT = null;
 async function startJoin(code) {
   if (net) leaveMp();
   mpBusy = true; mpErr = ''; renderMp();
@@ -2182,10 +2182,11 @@ async function startJoin(code) {
     let n = null;
     n = await TDNet.join(code, {
       snap(s) { if (net === n) onSnap(s); },
+      towers(t) { if (net !== n) return; lastT = t; if (t.gid === mpGid && g.mp) { TDNet.applyT(g, t); popSig = ''; } },
       gone() { if (net !== n) return; leaveMp(); showStart(); banner('방장이 방을 닫았어요', '', false, 3); },
       link(ok) { linkOk = ok; },
     });
-    net = n; me = 1; mpGid = -1; overGid = -1;
+    net = n; me = 1; mpGid = -1; overGid = -1; lastT = null;
     mpBusy = false; closeMp(); roomChip();
     g = L.createGame(1, 'endless', { mp: true }); mirror(); resetView();
     waitMsg = '📡 방장 화면 연결 중...';
@@ -2201,7 +2202,7 @@ function mirror() {
   g.nextBonus = () => g._nx || 0;
 }
 function newMpGame() {
-  diff = 'endless'; me = 0; mpGid++; mpN = 0; outEv = []; overGid = -1; guestGone = false;
+  diff = 'endless'; me = 0; mpGid++; mpN = 0; outEv = []; overGid = -1; guestGone = false; enc = TDNet.makeEnc();
   g = L.createGame(null, 'endless', { mp: true });
   for (const k of SKILLS) g.pl[0].sk[k].auto = !!rec.auto[k];
   resetView(); keepAwake();
@@ -2215,6 +2216,7 @@ function onSnap(s) {
     // 내 스킬 자동 설정을 방장에게 알림
     for (const k of SKILLS) if (rec.auto[k]) net.send({ a: 'auto', k, v: true });
   }
+  if (lastT && lastT.gid === s.gid && g._tv !== lastT.v) TDNet.applyT(g, lastT);
   TDNet.apply(g, s, performance.now());
   if (paused !== !!s.pz) setPaused(!!s.pz);
   if (speed !== s.sp) setSpeed(s.sp === 2 ? 2 : 1);
@@ -2234,7 +2236,8 @@ function mpFrame(dt) {
     snapT = .2;
     let ev = outEv, hits = 0; outEv = [];
     ev = ev.filter(e => e.type !== 'hit' || hits++ < 12);
-    net.send(TDNet.encode(g, { gid: mpGid, n: ++mpN, paused, speed, guestAlive: alive, events: ev }));
+    const r = enc(g, { gid: mpGid, n: ++mpN, paused, speed, guestAlive: alive, events: ev });
+    net.send(r.h); if (r.t) net.sendT(r.t);
   } else {
     const ok = net.hostAlive();
     waitMsg = !net.gotSnap() ? '📡 방장 화면 연결 중...' : ok ? '' : '📡 방장 화면을 기다리는 중...';
