@@ -92,6 +92,10 @@ const SFX = {
   leak:    [.2,  .35, () => tone(320, 110, .35, 'sawtooth', .1)],
   meteor:  [.3,  .7,  () => { noise(.7, .5, 2000, 60); tone(70, 30, .6, 'sine', .45); }],
   freeze:  [.3,  .6,  () => { tone(1800, 600, .6, 'sine', .07); noise(.5, .08, 6000, 3000, 'highpass'); }],
+  pierce:  [.12, .15, () => noise(.12, .12, 5000, 2000, 'highpass')],
+  rico:    [.1,  .15, () => tone(1600, 2400, .08, 'triangle', .05)],
+  split:   [.12, .15, () => { tone(900, 500, .08, 'square', .03); noise(.07, .08, 3000, 1200, 'bandpass'); }],
+  exec:    [.15, .35, () => { noise(.18, .2, 6000, 800, 'bandpass'); tone(300, 90, .25, 'sawtooth', .07); }],
   card:    [.3,  .5,  () => { noise(.12, .12, 3000, 1200, 'bandpass'); notes([660, 880, 1175], .07, 'triangle', .09, .07); }],
   win:     [2,   1.2, () => notes([523, 659, 784, 1047], .15, 'triangle', .14, .15)],
   lose:    [2,   1.4, () => notes([392, 330, 262, 196], .22, 'triangle', .14, .22)],
@@ -1031,10 +1035,22 @@ function drawFancyTower(t, now) {
   const evo = t.evo >= 0, n = evo ? 0 : t.lv;
   for (let i = 0; i < n; i++) { ctx.fillStyle = '#ffeb3b'; ctx.strokeStyle = '#5d4037'; ctx.lineWidth = 1; ctx.beginPath(); ctx.arc(x + (i - (n - 1) / 2) * s * .2, y + s * .27, s * .07, 0, 7); ctx.fill(); ctx.stroke(); }
   if (evo) drawSprite(t.et >= 2 ? '👑' : '⭐', x - s * .36, y + s * T.badge, s * .26);
+  if (t.chip) chipBadge(t, x + s * .34, y + s * .2);
   if (t.state === 'upgrade') {
     ctx.fillStyle = 'rgba(0,0,0,.35)'; ctx.beginPath(); ctx.arc(x, y - s * .3, s * .45, 0, 7); ctx.fill();
     drawSprite('🔨', x + Math.sin(now * 12) * s * .05, y - s * .3, s * .38);
   }
+}
+// 칩 끼운 탑: 오른쪽 아래 작은 보석 + Lv 점
+function chipBadge(t, x, y) {
+  const H = L.CHIP[L.CHIPS[t.chip.c]], r = ts * .16;
+  const sp = cached('chipb|' + t.chip.c + '|' + t.chip.lv + '|' + ts, r * 2 + 4, r * 2 + 8, (c, w) => {
+    c.fillStyle = 'rgba(0,0,0,.6)'; c.beginPath(); c.arc(w / 2, r + 2, r + 1.5, 0, 7); c.fill();
+    c.fillStyle = H.col; c.beginPath(); c.arc(w / 2, r + 2, r, 0, 7); c.fill();
+    c.fillStyle = 'rgba(255,255,255,.55)'; c.beginPath(); c.arc(w / 2 - r * .35, r + 2 - r * .35, r * .35, 0, 7); c.fill();
+    for (let i = 0; i < t.chip.lv; i++) { c.fillStyle = '#fff'; c.beginPath(); c.arc(w / 2 + (i - (t.chip.lv - 1) / 2) * r * .7, r * 2 + 5, 1.6, 0, 7); c.fill(); }
+  });
+  ctx.drawImage(sp, x - sp.width / dpr / 2, y - r - 2, sp.width / dpr, sp.height / dpr);
 }
 // 공사 중인 탑 위에 에너지바처럼 시간 막대 + 남은 초 (탑을 모두 그린 뒤 맨 위에 그림)
 function workBar(t) {
@@ -1162,8 +1178,27 @@ function drawEnemy(e, now) {
   ctx.fillRect(x - bw / 2, y - top - bh - 5, bw * f, bh);
 }
 
+// 칩 끼운 탑의 투사체: 칩마다 다른 모양 (관통 꼬리, 도탄 고리, 분열 작은 구슬, 처형 붉은 빛)
+function chipProj(p, x, y, now) {
+  const k = L.CHIPS[p.chip], col = L.CHIP[k].col, r = ts * .13;
+  if (k === 'pierce') {
+    const a = Math.atan2(p.ty - p.y, p.tx - p.x), l = ts * .7;
+    ctx.strokeStyle = 'rgba(77,208,225,.55)'; ctx.lineWidth = Math.max(3, ts * .13); ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.moveTo(x - Math.cos(a) * l, y - Math.sin(a) * l); ctx.lineTo(x, y); ctx.stroke();
+    ctx.strokeStyle = '#e0f7fa'; ctx.lineWidth = Math.max(1.5, ts * .05); ctx.beginPath(); ctx.moveTo(x - Math.cos(a) * l * .6, y - Math.sin(a) * l * .6); ctx.lineTo(x + Math.cos(a) * ts * .12, y + Math.sin(a) * ts * .12); ctx.stroke(); ctx.lineCap = 'butt';
+  } else if (k === 'rico') {
+    ctx.strokeStyle = col; ctx.lineWidth = Math.max(2, ts * .06); const a = now * 12;
+    ctx.beginPath(); ctx.arc(x, y, r * 1.5, a, a + 4.2); ctx.stroke();
+  } else if (k === 'split') {
+    ctx.fillStyle = col;
+    for (let i = 0; i < 3; i++) { const a = now * 9 + i * 2.09; ctx.beginPath(); ctx.arc(x + Math.cos(a) * r * 1.5, y + Math.sin(a) * r * 1.5, Math.max(1.5, ts * .045), 0, 7); ctx.fill(); }
+  } else {
+    glow(x, y, Math.round(ts * .32), 'rgba(255,40,40,.85)', 'rgba(120,0,0,0)');
+  }
+}
 function drawProj(p, now) {
   const x = X(p.x), y = Y(p.y);
+  if (p.chip >= 0) chipProj(p, x, y, now);
   if (p.kind === 'arrow') {
     const a = Math.atan2(p.ty - p.y, p.tx - p.x), l = ts * .32;
     ctx.strokeStyle = p.crit ? '#ff5252' : '#5d4037'; ctx.lineWidth = Math.max(2, ts * .06);
@@ -1263,6 +1298,17 @@ function drawFx(dt) {
       }
     } else if (f.k === 'frost') {
       ctx.globalAlpha = (1 - p) * .45; ctx.fillStyle = '#b3e5fc'; ctx.fillRect(X(0), Y(0), COLS * ts, ROWS * ts);
+    } else if (f.k === 'cline') {
+      // 칩 효과 선 (관통: 곧은 빛줄기, 도탄: 꺾이는 선, 분열: 퍼지는 조각)
+      ctx.globalAlpha = 1 - p; ctx.strokeStyle = f.col; ctx.lineWidth = Math.max(2, ts * .08 * (1 - p * .5)); ctx.lineCap = 'round';
+      ctx.beginPath();
+      if (f.fan) for (const q of f.pts) { ctx.moveTo(X(f.x), Y(f.y)); ctx.lineTo(X(f.x + (q.x - f.x) * Math.min(1, p * 2.5)), Y(f.y + (q.y - f.y) * Math.min(1, p * 2.5))); }
+      else f.pts.forEach((q, i) => i ? ctx.lineTo(X(q.x), Y(q.y)) : ctx.moveTo(X(q.x), Y(q.y)));
+      ctx.stroke(); ctx.lineCap = 'butt';
+    } else if (f.k === 'slash') {
+      ctx.globalAlpha = 1 - p; ctx.strokeStyle = '#ff1744'; ctx.lineWidth = Math.max(3, ts * .12); ctx.lineCap = 'round';
+      const R = ts * .45 * (.6 + p * .6), x = X(f.x), y = Y(f.y);
+      ctx.beginPath(); ctx.moveTo(x - R, y - R); ctx.lineTo(x + R, y + R); ctx.moveTo(x + R, y - R); ctx.lineTo(x - R, y + R); ctx.stroke(); ctx.lineCap = 'butt';
     } else if (f.k === 'puff') {
       ctx.globalAlpha = (1 - p) * .7; ctx.fillStyle = f.col || '#d7ccc8';
       for (let i = 0; i < 5; i++) { const a = i * 1.26 + f.seed; ctx.beginPath(); ctx.arc(X(f.x) + Math.cos(a) * ts * .45 * p, Y(f.y) + Math.sin(a) * ts * .3 * p, ts * .14 * (1 - p * .5), 0, 7); ctx.fill(); }
@@ -1387,6 +1433,14 @@ function handleEvents() {
         else if (e.k === 'freeze') { addFx({ k: 'frost', max: .9 }); addText(midX(), midY(), '⛄ 전체 빙결!', '#b3e5fc', 1.6); sfx('freeze'); }
         else { addText(midX(), midY(), mineEv(e) ? '🪙 골드 2배!' : `🪙 ${OWN_NAME[e.o]} 골드 2배!`, mineEv(e) ? '#ffd54f' : OWN_COL[e.o], 1.6); sfx('jackpot'); }
         break;
+      case 'chip': {
+        const col = L.CHIP[e.k].col;
+        if (fx.length > MAX_FX - 15) break;
+        if (e.k === 'pierce') { if (e.pts && e.pts.length > 1) addFx({ k: 'cline', col, pts: e.pts, max: .22 }); sfx('pierce'); }
+        else if (e.k === 'rico') { addFx({ k: 'cline', col, pts: e.pts, max: .28 }); sfx('rico'); }
+        else if (e.k === 'split') { if (e.pts && e.pts.length) addFx({ k: 'cline', col, fan: true, x: e.x, y: e.y, pts: e.pts, max: .3 }); sfx('split'); }
+        else { addFx({ k: 'slash', x: e.x, y: e.y, max: .4 }); addText(e.x, e.y - .2, '처형!', '#ff5252', 1.1); sfx('exec'); }
+        break; }
       case 'cards': banner('🃏 카드 고르기!', '마음에 드는 카드 1장을 고르세요', false, 1.6); cardSig = ''; sfx('card'); break;
       case 'card': {
         const f = cardInfo(e), extra = e.gold ? ` +${e.gold}G` : e.chip != null ? ` → ${L.CHIP[L.CHIPS[e.chip]].icon}${L.CHIP[L.CHIPS[e.chip]].name} 칩` : '';
@@ -1591,8 +1645,9 @@ function renderPop() {
     return `<button class="gb${g.canG(k, me) ? '' : ' dis'}" data-a="g_${k}">${G.icon}<i>Lv${my().glob[k]}</i><b>${max ? '최대' : g.gCost(k, me) + 'G'}</b></button>`;
   }).join('');
   const ks = keyStat(t.type, s);
+  const chipTxt = t.chip ? (() => { const H = L.CHIP[L.CHIPS[t.chip.c]]; return ` <span style="color:${H.col}">${H.icon}${H.name} Lv${t.chip.lv}</span>`; })() : '';
   const buff = s.buff ? ` <span class="up">🚩+${Math.round(s.buff.bd * 100)}%</span>` : '';
-  const html = `<div class="ph"><span class="pic">${towerIcon(t)}</span><span class="pn"><b>${E1 ? E1.name : T.name}</b> <em>${stageOf(t)}단계</em>${g.mp ? ` <em style="color:${OWN_COL[t.owner]}">${other ? OWN_NAME[t.owner] + ' 탑' : '내 탑'}</em>` : ''}<br><span class="ps">${ks[0]} <b>${ks[1]}</b>${buff} · ${T.noAtk ? (T.mine ? `번 골드 ${Math.round(t.earned)}G` : `범위 ${s.range.toFixed(1)}`) : `사거리 ${s.range.toFixed(1)} · 처치 ${t.kills}`}</span></span><button class="px" data-a="x">✕</button></div>
+  const html = `<div class="ph"><span class="pic">${towerIcon(t)}</span><span class="pn"><b>${E1 ? E1.name : T.name}</b> <em>${stageOf(t)}단계</em>${g.mp ? ` <em style="color:${OWN_COL[t.owner]}">${other ? OWN_NAME[t.owner] + ' 탑' : '내 탑'}</em>` : ''}<br><span class="ps">${ks[0]} <b>${ks[1]}</b>${buff}${chipTxt} · ${T.noAtk ? (T.mine ? `번 골드 ${Math.round(t.earned)}G` : `범위 ${s.range.toFixed(1)}`) : `사거리 ${s.range.toFixed(1)} · 처치 ${t.kills}`}</span></span><button class="px" data-a="x">✕</button></div>
 <div class="pbar${busy ? '' : ' hide'}"><div class="pf ${t.state === 'build' ? 'bd' : 'ug'}"></div><span class="pt"></span></div>
 <div class="tree"><div class="lvrow">${lvChip(1)}<span class="sep">›</span>${lvChip(2)}<span class="sep">›</span>${lvChip(3)}<span class="sep">› 진화 ▼</span></div><div class="brs">${brs}</div></div>
 <div class="pd">${desc}</div>

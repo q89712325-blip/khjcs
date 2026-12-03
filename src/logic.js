@@ -191,8 +191,15 @@ const CHIP = {
   exec:   { name:'처형', icon:'🔪', col:'#ef5350', desc:'체력이 조금 남은 적을 바로 처치' },
 };
 const CHIPS = ['pierce','rico','split','exec'];
+// 칩 숫자 (Lv1·2·3): n 추가로 맞히는 수, f 원래 피해 대비 비율
+const CHIP_N = {
+  pierce: { n: [2, 3, 4], f: [.45, .55, .65], len: 2.5 },        // 길을 따라 앞뒤로 len칸 안의 적
+  rico:   { n: [1, 2, 3], f: [.5, .55, .6], r: 2.2 },
+  split:  { n: [3, 4, 5], f: [.4, .5, .6], r: 1.4 },
+  exec:   { thr: [.12, .18, .25], boss: [.04, .06, .08] },
+};
 // 아직 안 넣은 기능은 카드에서 빠짐 (단계별로 켬)
-const FEAT = { chip: false, awaken: false };
+const FEAT = { chip: true, awaken: false };
 
 // ===== 길 계산 (맵마다 따로) =====
 function makeMap(cols, rows, pts0, decor) {
@@ -536,6 +543,13 @@ function createGame(seed, diff, opts) {
     ev('item', { k, c, tid: t.id, x: t.x, y: t.y, o });
     return true;
   };
+  // 칩 끼우기: 같은 칩이면 Lv↑(최대 3), 다른 칩이면 바꿔 끼움
+  g.addChip = (t, c, n) => {
+    if (!CHIPS[c]) return false;
+    if (t.chip && t.chip.c === c) { if (t.chip.lv >= 3) return false; t.chip.lv = Math.min(3, t.chip.lv + (n || 1)); }
+    else t.chip = { c, lv: Math.min(3, n || 1) };
+    return true;
+  };
   g.resetSkill = (o, k) => {
     const p = P(o);
     if (!g.mp || !SKILL[k] || p.rs <= 0 || p.sk[k].cd <= 0 || over()) return false;
@@ -639,6 +653,7 @@ function createGame(seed, diff, opts) {
         if (s.vuln) onHit(e, s);
       }
       ev('pulse', { x: t.x, y: t.y, r: s.range, ice: s.freeze > 0 });
+      if (t.chip) { const e0 = best(L, t.tgt); if (e0) chipProc(t, e0, s.dmg, e0.x, e0.y); }
       return true;
     }
     // 지진탑: 주변 모두 피해 + 잠깐 멈춤 (보스는 짧게)
@@ -651,6 +666,7 @@ function createGame(seed, diff, opts) {
         if (s.burn) { e.bd = Math.max(e.bd, s.dmg * s.burn); e.bt = 2; }
       }
       ev('quake', { x: t.x, y: t.y, r: s.range, lava: s.burn > 0 });
+      if (t.chip) { const e0 = best(L, t.tgt); if (e0) chipProc(t, e0, s.dmg, e0.x, e0.y); }
       return true;
     }
     const tg = best(L, t.tgt);
@@ -662,6 +678,7 @@ function createGame(seed, diff, opts) {
         const x = e0.x, y = e0.y;
         ev('strike', { x, y, r: s.splash, stun: s.stun > 0 });
         for (const e of inRange(x, y, s.splash, tmp2)) { hurt(e, s.dmg, s, t, e === e0 ? 0 : 1); onHit(e, s); }
+        if (t.chip) chipProc(t, e0, s.dmg, x, y);
       }
       return true;
     }
@@ -674,6 +691,7 @@ function createGame(seed, diff, opts) {
         cur = nb;
       }
       ev('chain', { pts });
+      if (t.chip) chipProc(t, tg, s.dmg, tg.x, tg.y);
       return true;
     }
     if (s.burn) {
@@ -682,6 +700,7 @@ function createGame(seed, diff, opts) {
         hurt(e, s.dmg, s, t, e === tg ? 0 : 1);
         if (!e.dead) { e.bd = Math.max(e.bd, s.dmg * s.burn); e.bt = 2; }
       }
+      if (t.chip) chipProc(t, tg, s.dmg, tg.x, tg.y);
       return true;
     }
     let targets;
@@ -690,10 +709,51 @@ function createGame(seed, diff, opts) {
     const B = TOWER[t.type];
     for (const e of targets) {
       const crit = s.crit && rnd() < s.crit;
-      g.projs.push({ x: t.x, y: t.y - .3, sx: t.x, sy: t.y - .3, e, tx: e.x, ty: e.y, spd: B.pspd, kind: B.proj, dmg: s.dmg * (crit ? s.critMul : 1), crit, s, src: t, evo: t.evo });
+      g.projs.push({ x: t.x, y: t.y - .3, sx: t.x, sy: t.y - .3, e, tx: e.x, ty: e.y, spd: B.pspd, kind: B.proj, dmg: s.dmg * (crit ? s.critMul : 1), crit, s, src: t, evo: t.evo, chip: t.chip ? t.chip.c : -1 });
     }
     ev('shot', { kind: B.proj });
     return true;
+  }
+  // ===== 발사체 칩 효과: 탑의 '주 목표'를 맞힌 뒤에 한 번 =====
+  const tmp3 = [];
+  function chipProc(t, e, amt, hx, hy) {
+    const C = t && t.chip; if (!C || !e) return;
+    const k = CHIPS[C.c], i = C.lv - 1, N = CHIP_N[k];
+    const show = g.t - (t.cfx || -9) > .2; if (show) t.cfx = g.t;
+    if (k === 'exec') {
+      if (!e.dead && e.hp <= e.max * (e.boss ? N.boss[i] : N.thr[i])) {
+        t.dmg += Math.max(0, e.hp); e.lo = t.owner; e.hp = 0; ev('chip', { k, x: e.x, y: e.y }); kill(e, t);
+      }
+      return;
+    }
+    const d = amt * N.f[i], hit = tmp3; hit.length = 0;
+    if (k === 'pierce') {
+      // 관통: 맞은 적을 뚫고 길 위 줄지어 선 적들까지 (가까운 순서)
+      const d0 = e.dist;
+      for (const q of g.enemies) {
+        if (q === e || q.dead || q.y < 0 || q.y > ROWS) continue;
+        const a = Math.abs(q.dist - d0); if (a <= N.len) { q._a = a; hit.push(q); }
+      }
+      hit.sort((a, b) => a._a - b._a); hit.length = Math.min(hit.length, N.n[i]);
+      for (const q of hit) hurt(q, d, null, t, 1);
+      if (show && hit.length) { hit.sort((a, b) => a.dist - b.dist); ev('chip', { k, pts: [{ x: hx, y: hy }, ...hit.map(q => ({ x: q.x, y: q.y }))] }); }
+    } else if (k === 'rico') {
+      const pts = [{ x: hx, y: hy }]; let cx = hx, cy = hy; const used = new Set([e]);
+      for (let b = 0; b < N.n[i]; b++) {
+        let nb = null, nd = N.r * N.r;
+        for (const q of g.enemies) { if (q.dead || used.has(q) || q.y < 0 || q.y > ROWS) continue; const dx = q.x - cx, dy = q.y - cy, z = dx * dx + dy * dy; if (z < nd) { nd = z; nb = q; } }
+        if (!nb) break;
+        used.add(nb); pts.push({ x: nb.x, y: nb.y }); hurt(nb, d, null, t, 1); cx = nb.x; cy = nb.y;
+      }
+      if (show && pts.length > 1) ev('chip', { k, pts });
+    } else if (k === 'split') {
+      const R2 = N.r * N.r;
+      for (const q of g.enemies) { if (q === e || q.dead || q.y < 0 || q.y > ROWS) continue; const dx = q.x - hx, dy = q.y - hy, z = dx * dx + dy * dy; if (z <= R2) { q._a = z; hit.push(q); } }
+      hit.sort((a, b) => a._a - b._a); hit.length = Math.min(hit.length, N.n[i]);
+      for (const q of hit) hurt(q, d, null, t, 1);
+      if (show) ev('chip', { k, x: hx, y: hy, n: N.n[i], pts: hit.map(q => ({ x: q.x, y: q.y })) });
+    }
+    hit.length = 0;
   }
   function hitProj(p) {
     const s = p.s;
@@ -707,6 +767,7 @@ function createGame(seed, diff, opts) {
       hurt(p.e, p.dmg, s, p.src, p.crit ? 2 : 0);
       onHit(p.e, s);
     }
+    if (p.src && p.src.chip && !p.src.dead) chipProc(p.src, p.e, p.dmg, p.tx, p.ty);
   }
 
   g.step = () => {
@@ -791,6 +852,6 @@ function createGame(seed, diff, opts) {
   return g;
 }
 
-const API = { CARD, CARDS, CARD_CFG, CHIP, CHIPS, FEAT, STEP, MAP, BIG, COLS, ROWS, CFG, DIFF, DIFFS, SKILL, SKILLS, ENEMY, TOWER, TYPES, UPG, EVO, GLOBAL, TARGETS, PATH, DECOR, DECOR_SET, BUILDABLE, posAt, waveInfo, statsOf, createGame };
+const API = { CARD, CARDS, CARD_CFG, CHIP, CHIPS, CHIP_N, FEAT, STEP, MAP, BIG, COLS, ROWS, CFG, DIFF, DIFFS, SKILL, SKILLS, ENEMY, TOWER, TYPES, UPG, EVO, GLOBAL, TARGETS, PATH, DECOR, DECOR_SET, BUILDABLE, posAt, waveInfo, statsOf, createGame };
 root.TDLogic = API;
 })(typeof window !== 'undefined' ? window : globalThis);
