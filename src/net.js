@@ -7,8 +7,11 @@ const DB = 'https://assd-35054-default-rtdb.asia-southeast1.firebasedatabase.app
 const BASE = DB + '/gate/rooms/';
 const L = root.TDLogic;
 const { TYPES, ENEMY, TOWER } = L;
-const EK = Object.keys(ENEMY), PH = ['prep', 'countdown', 'wave', 'break', 'won', 'lost'], ST = ['build', 'upgrade', 'ready'];
-const KINDS = ['arrow', 'ball', 'bolt', 'blob', 'gust'], SK = L.SKILLS;
+const EK = Object.keys(ENEMY), PH = ['prep', 'countdown', 'wave', 'break', 'won', 'lost', 'cards'], ST = ['build', 'upgrade', 'ready'];
+const KINDS = ['arrow', 'ball', 'bolt', 'blob', 'gust'], SK = L.SKILLS, CK = L.CARDS;
+// 아이템 짧게: f 무료 강화, a 각성 가속, c<칩><Lv> 칩
+const invEnc = inv => (inv || []).map(it => it.k === 'chip' ? 'c' + it.c + it.n : it.k[0]).join(',');
+const invDec = s => s ? s.split(',').map(x => x[0] === 'c' ? { k: 'chip', c: +x[1], n: +x[2] } : { k: x === 'f' ? 'free' : 'accel' }) : [];
 const STALE = 3 * 3600 * 1000;   // 3시간 지난 방은 새 방으로 다시 씀
 const r2 = v => Math.round(v * 100) / 100;
 
@@ -114,7 +117,7 @@ async function join(code, cb) {
 
 // ===== 화면 상태 만들기 (방장) =====
 // 효과용 사건: 탑 같은 큰 객체 대신 번호만, 좌표는 소수 둘째 자리까지
-const KEEP = new Set(['kill', 'boom', 'pulse', 'chain', 'strike', 'quake', 'flame', 'mine', 'place', 'work', 'done', 'sold', 'leak', 'boss', 'wave', 'clear', 'bonus', 'firstReady', 'skill', 'shot', 'global', 'hit', 'won', 'lost']);
+const KEEP = new Set(['kill', 'boom', 'pulse', 'chain', 'strike', 'quake', 'flame', 'mine', 'place', 'work', 'done', 'sold', 'leak', 'boss', 'wave', 'clear', 'bonus', 'firstReady', 'skill', 'shot', 'global', 'hit', 'won', 'lost', 'cards', 'card', 'item', 'rs']);
 function packEvent(e) {
   if (!KEEP.has(e.type)) return null;
   const o = {};
@@ -131,7 +134,9 @@ function encode(g, ex) {
   return {
     gid: ex.gid, n: ex.n, w: g.wave, ph: PH.indexOf(g.phase), tm: r2(g.timer), lv: g.lives, k: g.kills, q: g.remaining(), nx: g.nextBonus(),
     pz: ex.paused ? 1 : 0, sp: ex.speed, ga: ex.guestAlive ? 1 : 0,
-    p: g.pl.map(p => [Math.floor(p.gold), p.glob.atk, p.glob.spd, p.glob.gold, ...SK.map(k => r2(Math.max(0, p.sk[k].cd))), SK.reduce((a, k, i) => a | (p.sk[k].auto ? 1 << i : 0), 0), r2(Math.max(0, p.goldT)), p.kills, Math.round(p.mineGold)]),
+    p: g.pl.map(p => [Math.floor(p.gold), p.glob.atk, p.glob.spd, p.glob.gold, ...SK.map(k => r2(Math.max(0, p.sk[k].cd))), SK.reduce((a, k, i) => a | (p.sk[k].auto ? 1 << i : 0), 0), r2(Math.max(0, p.goldT)), p.kills, Math.round(p.mineGold),
+      p.rs || 0, ...SK.map(k => p.sx ? p.sx[k] : 0), ...SK.map(k => p.sxw ? p.sxw[k] : 0), invEnc(p.inv)]),
+    C: g.phase === 'cards' && g.cards ? [g.cards.hand.map(h => h.map(c => [CK.indexOf(c.k), c.r, c.v])), g.cards.pick] : 0,
     T: g.towers.map(t => [t.id, TYPES.indexOf(t.type), t.c, t.r, t.lv, t.evo, t.et, ST.indexOf(t.state), r2(t.bt), t.btMax, t.tgt, t.owner, t.kills, r2(t.ang), t.spent, Math.round(t.earned),
       t.pend ? (t.pend.lv || 0) : -1, t.pend && t.pend.evo != null ? t.pend.evo : -1, t.pend ? (t.pend.et || 0) : 0, r2(t.cd)]),
     E: g.enemies.filter(e => !e.dead).map(e => [e.id, EK.indexOf(e.type), r2(e.dist), Math.round(Math.max(0, e.hp) / e.max * 1000),
@@ -150,7 +155,9 @@ function apply(g, s, now) {
     p.gold = a[0]; p.glob.atk = a[1]; p.glob.spd = a[2]; p.glob.gold = a[3];
     SK.forEach((k, j) => { p.sk[k].cd = a[4 + j]; p.sk[k].auto = !!(a[7] & (1 << j)); });
     p.goldT = a[8]; p.kills = a[9]; p.mineGold = a[10];
+    if (p.sx) { p.rs = a[11] || 0; SK.forEach((k, j) => { p.sx[k] = a[12 + j] || 0; p.sxw[k] = a[15 + j] || 0; }); p.inv = invDec(a[18]); }
   });
+  g.cards = s.C ? { hand: s.C[0].map(h => h.map(c => ({ k: CK[c[0]], r: c[1], v: c[2] }))), pick: s.C[1] } : null;
   // 탑: 같은 번호의 탑은 같은 객체를 계속 씀 (선택한 탑 창이 유지되게)
   const old = new Map(g.towers.map(t => [t.id, t])), list = [];
   g.occ.clear();
@@ -202,7 +209,7 @@ function tick(g, dt, sp) {
   }
   if (g.projs.some(p => p.done)) g.projs = g.projs.filter(p => !p.done);
   for (const t of g.towers) if (t.state !== 'ready' && t.bt < t.btMax) t.bt = Math.min(t.btMax, t.bt + d);
-  if ((g.phase === 'break' || g.phase === 'countdown') && g.timer > 0) g.timer = Math.max(0, g.timer - d);
+  if ((g.phase === 'break' || g.phase === 'countdown' || g.phase === 'cards') && g.timer > 0) g.timer = Math.max(0, g.timer - d);
   for (const p of g.pl) { for (const k of SK) if (p.sk[k].cd > 0) p.sk[k].cd = Math.max(0, p.sk[k].cd - d); if (p.goldT > 0) p.goldT -= d; }
 }
 

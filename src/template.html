@@ -180,6 +180,39 @@ button{font-family:inherit;cursor:pointer;color:inherit}
 #leave button{font-size:17px;font-weight:900;padding:11px 16px;border-radius:12px;border:2px solid #8fd18f;background:linear-gradient(#3f9a42,#1f5e22)}
 #leave button.sub{border-color:#e57373;background:linear-gradient(#8a2a2a,#4a1414)}
 #oBtn:disabled{filter:grayscale(1) brightness(.7);font-size:14px}
+/* 협동: 카드 고르기 */
+#cards{position:absolute;inset:0;z-index:6;display:none;align-items:center;justify-content:center;background:rgba(0,0,0,.55)}
+#cards.show{display:flex}
+#cards .cbx{width:min(96%,390px);background:linear-gradient(#3b2b1a,#22180e);border:3px solid #c9a040;border-radius:16px;padding:9px 7px 10px;text-align:center;box-shadow:0 6px 20px rgba(0,0,0,.7)}
+#cards h3{margin:0;font-size:20px;color:#ffd54f}
+#cards .ct{font-size:12.5px;color:#d9c49c;margin:2px 0 0}
+#cards .tbar{height:8px;background:#3a2a18;border-radius:5px;overflow:hidden;margin:6px 8px 8px}
+#cards .tbar i{display:block;height:100%;background:linear-gradient(90deg,#ff7043,#ffd54f);transition:width .1s linear}
+#cards .row{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
+.card{position:relative;display:flex;flex-direction:column;align-items:center;min-height:168px;padding:8px 3px 6px;border-radius:12px;border:3px solid #9e9e9e;background:linear-gradient(#4a3d30,#2a2016);font-weight:800;transition:transform .15s}
+.card.r1{border-color:#42a5f5;background:linear-gradient(#22406a,#15243a)}
+.card.r2{border-color:#ffd54f;background:linear-gradient(#6a5216,#2e2208);box-shadow:0 0 14px rgba(255,213,79,.8)}
+.card .ci{font-size:38px;line-height:1.15}
+.card .cn{font-size:14px;color:#fff;margin:3px 0 2px;white-space:nowrap}
+.card .cr{font-size:10.5px;padding:0 7px;border-radius:8px;background:#757575;color:#fff;margin-bottom:5px}
+.card.r1 .cr{background:#1e88e5}.card.r2 .cr{background:#ffca28;color:#3a2600}
+.card .cd{font-size:12px;line-height:1.35;color:#e8d6b0;font-weight:700}
+.card .cd b{color:#ffd54f}
+.card.pick{border-color:#7dff8a;box-shadow:0 0 0 2px #7dff8a,0 0 16px #7dff8a;transform:scale(1.04)}
+.card.dim{opacity:.3}
+#cards .who{margin-top:8px;font-size:13.5px;color:#8ec5ff;font-weight:800;min-height:18px}
+/* 협동: 스킬 초기화 보관 버튼(스킬 위) · 탑에 쓸 아이템 */
+#rsb{position:absolute;right:0;top:-31px;height:27px;display:none;border:2px solid #ffb74d;border-radius:14px;background:rgba(120,60,10,.92);font-weight:900;font-size:12.5px;padding:0 9px;white-space:nowrap;box-shadow:0 2px 5px rgba(0,0,0,.5)}
+#rsb.show{display:block}
+#rsb.on{background:linear-gradient(#ff9800,#e65100);border-color:#fff59d;box-shadow:0 0 10px #ffb74d}
+.sk .ex{position:absolute;right:-1px;top:-1px;z-index:5;font-size:10px;font-weight:900;background:#7b1fa2;color:#fff;border-radius:8px;padding:0 4px;display:none;pointer-events:none;line-height:1.45}
+.sk.hasex .ex{display:block}
+.sk.rsable{border-color:#ffb74d;box-shadow:0 0 12px #ff9800}
+#inv{position:absolute;z-index:2;display:flex;flex-direction:column;align-items:flex-end;gap:4px}
+#inv button{height:30px;border:2px solid #7dff8a;border-radius:15px;background:rgba(30,60,30,.92);font-weight:900;font-size:12.5px;padding:0 9px;white-space:nowrap;box-shadow:0 2px 5px rgba(0,0,0,.5);animation:invg 1.6s infinite}
+#inv button.on{background:linear-gradient(#43a047,#1b5e20);border-color:#fff59d}
+@keyframes invg{50%{box-shadow:0 0 10px #7dff8a}}
+#pop .pb.free{border-color:#7dff8a;background:linear-gradient(#2e7d32,#1b4d1e)}
 /* 가로 화면(PC·태블릿): 오른쪽에 명령판 */
 body.land{display:grid;grid-template-columns:1fr 330px;grid-template-rows:1fr}
 body.land #console{flex-direction:column;border-top:none;border-left:3px solid #a07c45}
@@ -201,7 +234,7 @@ body.land #pop{width:310px}
 </head>
 <body>
 <div id="stage"><canvas id="cv"></canvas><div id="flash"></div><div id="banner"><b></b><span></span></div>
-  <div id="skills"></div>
+  <div id="skills"></div><div id="inv"></div><div id="cards"></div>
   <div id="pop"></div>
   <div id="hud">
     <div class="hrow">

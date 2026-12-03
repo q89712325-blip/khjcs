@@ -92,6 +92,7 @@ const SFX = {
   leak:    [.2,  .35, () => tone(320, 110, .35, 'sawtooth', .1)],
   meteor:  [.3,  .7,  () => { noise(.7, .5, 2000, 60); tone(70, 30, .6, 'sine', .45); }],
   freeze:  [.3,  .6,  () => { tone(1800, 600, .6, 'sine', .07); noise(.5, .08, 6000, 3000, 'highpass'); }],
+  card:    [.3,  .5,  () => { noise(.12, .12, 3000, 1200, 'bandpass'); notes([660, 880, 1175], .07, 'triangle', .09, .07); }],
   win:     [2,   1.2, () => notes([523, 659, 784, 1047], .15, 'triangle', .14, .15)],
   lose:    [2,   1.4, () => notes([392, 330, 262, 196], .22, 'triangle', .14, .22)],
 };
@@ -129,6 +130,7 @@ function resetView() {
   $('bPause').classList.remove('on'); $('bSpeed').textContent = '1x'; $('bSpeed').classList.remove('on');
   $('over').classList.remove('show'); $('start').classList.remove('show');
   cmdSig = ''; popSig = ''; autoPaused = false; waitMsg = '';
+  itemMode = null; rsMode = false; invSig = ''; cardSig = ''; invEl.innerHTML = ''; cardsEl.classList.remove('show');
   $('bPause').textContent = '⏸'; $('oBtn').disabled = false;
 }
 
@@ -177,11 +179,13 @@ function layout() {
 function placeSkills() {
   const sz = Math.round(Math.min(56, Math.max(38, ts * 1.22))), gap = 4;
   // 큰 맵은 화면이 움직이므로 화면 오른쪽 위에 고정
-  const x0 = big ? W - 3 * sz - 2 * gap - 6 : ox + COLS * ts - 3 * sz - 2 * gap - 3, y0 = big ? hudH + 4 : oy + 3;
+  // (큰 맵은 스킬 위에 '스킬 초기화' 버튼 자리를 비워 둠)
+  const x0 = big ? W - 3 * sz - 2 * gap - 6 : ox + COLS * ts - 3 * sz - 2 * gap - 3, y0 = big ? hudH + 36 : oy + 3;
   skEl.style.left = Math.round(x0) + 'px';
   skEl.style.top = Math.round(y0) + 'px';
   skEl.style.setProperty('--sk', sz + 'px');
-  skRect = { x: x0, y: y0, w: 3 * sz + 2 * gap, h: sz };
+  skRect = { x: x0, y: y0 - (big ? 32 : 0), w: 3 * sz + 2 * gap, h: sz + (big ? 32 : 0) };
+  invEl.style.right = '6px'; invEl.style.top = Math.round(y0 + sz + 8) + 'px';
 }
 let skRect = null;
 
@@ -1383,6 +1387,23 @@ function handleEvents() {
         else if (e.k === 'freeze') { addFx({ k: 'frost', max: .9 }); addText(midX(), midY(), '⛄ 전체 빙결!', '#b3e5fc', 1.6); sfx('freeze'); }
         else { addText(midX(), midY(), mineEv(e) ? '🪙 골드 2배!' : `🪙 ${OWN_NAME[e.o]} 골드 2배!`, mineEv(e) ? '#ffd54f' : OWN_COL[e.o], 1.6); sfx('jackpot'); }
         break;
+      case 'cards': banner('🃏 카드 고르기!', '마음에 드는 카드 1장을 고르세요', false, 1.6); cardSig = ''; sfx('card'); break;
+      case 'card': {
+        const f = cardInfo(e), extra = e.gold ? ` +${e.gold}G` : e.chip != null ? ` → ${L.CHIP[L.CHIPS[e.chip]].icon}${L.CHIP[L.CHIPS[e.chip]].name} 칩` : '';
+        if (e.o === me) {
+          banner(`${f.ic} ${f.nm}${extra}`, e.k === 'free' || e.k === 'accel' || e.k === 'chip' || e.chip != null ? '오른쪽 위 아이템을 눌러 내 탑에 쓰세요' : '', false, 2);
+          sfx(e.r === 2 ? 'jackpot' : 'coin'); cardSig = ''; invSig = '';
+          const it = e.k === 'free' ? { k: 'free' } : e.k === 'accel' ? { k: 'accel' } : e.k === 'chip' ? { k: 'chip', c: e.v, n: e.r === 2 ? 2 : 1 } : e.chip != null ? { k: 'chip', c: e.chip, n: 1 } : null;
+          if (it && it.k !== 'free' && g.towers.some(t => t.owner === me && g.canItem && (it.k === 'chip' ? g.chipOk(t) : g.accelOk(t)))) setTimeout(() => { if (!itemMode && g.mp) startItem(it); }, 900);
+        } else addText(midX(), midY() + 1, `${OWN_NAME[e.o]}: ${f.ic} ${f.nm}${extra}`, OWN_COL[e.o], .9);
+        break; }
+      case 'item': {
+        const t = e.t || g.towers.find(q => q.id === e.tid);
+        const x = t ? t.x : e.x, y = t ? t.y : e.y;
+        addFx({ k: 'ring', x, y, max: .7, col: e.k === 'chip' ? L.CHIP[L.CHIPS[e.c]].col : e.k === 'accel' ? '#ff7043' : '#7dff8a' });
+        addText(x, y - .3, e.k === 'free' ? '⬆️ 무료!' : e.k === 'accel' ? '🔥 각성 가속!' : `${L.CHIP[L.CHIPS[e.c]].icon} ${L.CHIP[L.CHIPS[e.c]].name} 칩!`, mineEv(e) ? '#a5ff8a' : OWN_COL[e.o], 1.1);
+        sfx('done'); cmdSig = ''; popSig = ''; invSig = ''; break; }
+      case 'rs': if (mineEv(e)) { banner(`${SKILL[e.k].icon} ${SKILL[e.k].name} 대기시간 끝!`, '바로 쓸 수 있어요', false, 1.5); sfx('jackpot'); } break;
       case 'won': gameOver(true); sfx('win'); break;
       case 'lost': gameOver(false); sfx('lose'); break;
     }
@@ -1560,6 +1581,9 @@ function renderPop() {
   else if (T.noAtk) tgt = `<button class="pb dis" data-a="tgn">🎯<i>없음</i></button>`;
   else tgt = `<button class="pb${other ? ' dis' : ''}" data-a="tg">🎯<i>${TARGETS[t.tgt]}</i></button>`;
   const armed = sellArm > 0;
+  // 협동: 무료 강화 아이템이 있으면 ⬆️무료 버튼
+  const hasFree = g.mp && !other && t.et < 2 && (my().inv || []).some(it => it.k === 'free');
+  const freeB = hasFree ? `<button class="pb free${t.state !== 'ready' ? ' dis' : ''}" data-a="free">⬆️<i>무료</i></button>` : '';
   const sell = `<button class="pb sell${armed ? ' arm' : ''}${other ? ' dis' : ''}" data-a="sell">${armed ? '정말?' : t.state === 'build' ? '취소' : '💲판매'}<i>+${g.sellValue(t)}G</i></button>`;
   // 모든 탑 강화 (공용)
   const glob = ['atk', 'spd', 'gold'].map(k => {
@@ -1572,7 +1596,7 @@ function renderPop() {
 <div class="pbar${busy ? '' : ' hide'}"><div class="pf ${t.state === 'build' ? 'bd' : 'ug'}"></div><span class="pt"></span></div>
 <div class="tree"><div class="lvrow">${lvChip(1)}<span class="sep">›</span>${lvChip(2)}<span class="sep">›</span>${lvChip(3)}<span class="sep">› 진화 ▼</span></div><div class="brs">${brs}</div></div>
 <div class="pd">${desc}</div>
-<div class="prow"><button class="pm${mainDis ? ' dis' : ''} ${mainCls}" data-a="up">${main}</button>${tgt}${sell}</div>
+<div class="prow"><button class="pm${mainDis ? ' dis' : ''} ${mainCls}" data-a="up">${main}</button>${freeB}${tgt}${sell}</div>
 <div class="pg"><span class="pgl">모든 탑 강화</span>${glob}</div>`;
   if (html !== popSig) { popSig = html; popEl.innerHTML = html; popPos = ''; }
   if (!popEl.classList.contains('show')) popEl.classList.add('show');
@@ -1618,6 +1642,11 @@ popEl.addEventListener('click', e => {
     if (t.evo >= 0) popWarn(t.evo === i ? '이 갈래로 진화했어요' : '다른 갈래로 진화해서 고를 수 없어요');
     else if (t.lv < 3) { evoPick = -1; popWarn(`Lv3이 되면 고를 수 있어요 · ${EVO[t.type][i].icon}${EVO[t.type][i].short}: ${EVO[t.type][i].desc}`); }
     else evoPick = evoPick === i ? -1 : i;
+  } else if (a === 'free') {
+    if (busy) popWarn('공사가 끝나야 해요');
+    else if (t.lv === 3 && t.evo < 0 && evoPick < 0) popWarn('위의 3갈래 중 하나를 먼저 누르세요');
+    else if (doCmd({ a: 'item', k: 'free', id: t.id, i: evoPick })) evoPick = -1;
+    else popWarn('지금은 쓸 수 없어요');
   } else if (a === 'tg') doCmd({ a: 'tg', id: t.id });
   else if (a === 'tgn') popWarn(TOWER[t.type].noAtk ? '이 탑은 공격하지 않아요' : '사거리 안 적 모두에게 효과를 줘요');
   else if (a === 'sell') {
@@ -1635,6 +1664,8 @@ let infoSig = '';
 const plain = h => h.replace(/<br>/g, ' · ');
 function previewLines() {
   if (g.isOver()) return ['', ''];
+  if (g.phase === 'cards') return [`<b>🃏 카드 고르기</b> · ${Math.max(0, Math.ceil(g.timer))}초`, '둘 다 고르면 다음 웨이브 준비 · 안 고르면 20초 뒤 무작위'];
+  if (itemMode) return [`<b>${itemName(itemMode)}</b>`, `<span class="up">${ITEM_HINT[itemMode.k]}</span> <span class="k">· 빈 곳을 누르면 취소</span>`];
   const nw = g.phase === 'prep' || g.phase === 'countdown' ? 1 : g.wave + 1;
   if (nw > g.maxWave) return [`<b>마지막 웨이브!</b> 남은 적 ${g.remaining()}`, '버텨라! 최종 보스를 막으면 승리'];
   const wi = g.waveInfo ? g.waveInfo(nw) : L.waveInfo(nw);
@@ -1679,26 +1710,38 @@ function renderHud() {
   else if (g.phase === 'countdown') txt = '바로<br>시작 ▶';
   else if (g.phase === 'break') { const b = g.nextBonus(); txt = `다음 ▶<br>+${b}G`; }
   else if (g.phase === 'wave') { txt = '진행 중'; dis = true; }
+  else if (g.phase === 'cards') { txt = '카드<br>고르기'; dis = true; }
   else { txt = '끝'; dis = true; }
   setHtml('bNext', txt); nb.classList.toggle('dis', dis);
 }
 
 // ===== 스킬 버튼: 맵 오른쪽 위 구석 (누르면 사용, 꾹 누르면 자동/수동 전환) =====
-const skEl = $('skills');
-skEl.innerHTML = SKILLS.map(k => `<button class="sk" data-k="${k}"><span class="ic">${SKILL[k].icon}</span><span class="cdo"></span><span class="cdt"></span><span class="au">자동</span></button>`).join('');
+const skEl = $('skills'), invEl = $('inv'), cardsEl = $('cards');
+skEl.innerHTML = SKILLS.map(k => `<button class="sk" data-k="${k}"><span class="ic">${SKILL[k].icon}</span><span class="cdo"></span><span class="cdt"></span><span class="au">자동</span><span class="ex"></span></button>`).join('') + '<button id="rsb"></button>';
+const skBtns = [...skEl.querySelectorAll('.sk')], rsbEl = $('rsb');
 const skSig = {};
 function renderSkills() {
-  for (const el of skEl.children) {
-    const k = el.dataset.k, s = my().sk[k], S = SKILL[k];
-    const sig = [Math.ceil(Math.max(0, s.cd) * 10), s.auto, g.canSkill(k, me), aimSkill === k].join('|');
+  const p = my(), ex = k => p.sx && p.sx[k] > 0 && g.wave <= p.sxw[k] ? p.sx[k] : 0;
+  for (const el of skBtns) {
+    const k = el.dataset.k, s = p.sk[k], S = SKILL[k];
+    const sig = [Math.ceil(Math.max(0, s.cd) * 10), s.auto, g.canSkill(k, me), aimSkill === k, ex(k), rsMode && s.cd > 0].join('|');
     if (skSig[k] === sig) continue; skSig[k] = sig;
     el.querySelector('.cdo').style.height = (Math.max(0, s.cd) / S.cd * 100) + '%';
     el.querySelector('.cdt').textContent = s.cd > 0 ? Math.ceil(s.cd) : '';
     el.classList.toggle('auto', s.auto);
     el.classList.toggle('ready', g.canSkill(k, me));
     el.classList.toggle('aim', aimSkill === k);
+    el.classList.toggle('hasex', ex(k) > 0); el.querySelector('.ex').textContent = '+' + ex(k);
+    el.classList.toggle('rsable', rsMode && s.cd > 0);
   }
+  // 스킬 초기화 보관 버튼 (협동)
+  const rs = p.rs || 0, rt = rsMode ? '스킬을 고르세요 ✕' : `☄️ 스킬 초기화 ×${rs}`;
+  rsbEl.classList.toggle('show', rs > 0 && !g.isOver()); rsbEl.classList.toggle('on', rsMode);
+  if (rsbEl.textContent !== rt) rsbEl.textContent = rt;
+  if (rs <= 0 && rsMode) rsMode = false;
 }
+let rsMode = false;
+rsbEl.addEventListener('click', () => { rsMode = !rsMode; aimSkill = null; if (rsMode) banner('☄️ 스킬 초기화', '대기 중인 스킬을 누르면 바로 쓸 수 있게 돼요', false, 2); renderSkills(); });
 function skillTip(k, warn) {
   const S = SKILL[k];
   infoTip = { b: { ic: S.icon, nm: S.name, tip: [S.name + (my().sk[k].auto ? ' (자동)' : ''), `${S.desc}<br>누르면 사용 · 꾹 누르면 자동/수동`] }, warn }; infoTipT = 3;
@@ -1715,6 +1758,10 @@ function toggleAutoSkill(k) {
 function useSkill(k) {
   if (g.isOver()) return;
   const s = my().sk[k];
+  if (rsMode) {
+    if (s.cd <= 0) { skillTip(k, '이미 쓸 수 있는 스킬이에요'); return; }
+    rsMode = false; doCmd({ a: 'rs', k }); handleEvents(); renderSkills(); return;
+  }
   if (aimSkill === k) { aimSkill = null; banner('메테오 취소', '', false, .8); renderSkills(); return; }
   if (s.cd > 0) { skillTip(k, `쿨타임 ${Math.ceil(s.cd)}초 남았어요`); return; }
   if (!g.canSkill(k, me)) { skillTip(k, '적이 나왔을 때만 쓸 수 있어요'); return; }
@@ -1733,6 +1780,88 @@ skEl.addEventListener('pointerup', () => endPress(false));
 skEl.addEventListener('pointercancel', () => endPress(true));
 skEl.addEventListener('pointerleave', () => endPress(true));
 skEl.addEventListener('contextmenu', e => e.preventDefault());
+
+// ===== 협동: 카드 고르기 (5웨이브마다, 사람마다 3장 중 1장) =====
+const GK = ['atk', 'spd', 'gold'], RAR = ['일반', '희귀', '전설'];
+function cardInfo(c) {
+  const C = L.CARD[c.k];
+  let d = '', ic = C.icon;
+  if (c.k === 'gold') d = `골드 <b>+${c.v}G</b>`;
+  else if (c.k === 'heal') d = `같이 쓰는 목숨<br><b>+${c.v}</b>`;
+  else if (c.k === 'reset') d = `스킬 하나 대기시간<br><b>바로 끝</b><br>(버튼으로 보관)`;
+  else if (c.k === 'extra') { const S = SKILL[SKILLS[c.v]]; ic = S.icon; d = `<b>${S.name}</b><br>5웨이브 안에<br>한 번 더 쓰기`; }
+  else if (c.k === 'glob') { const G = GLOBAL[GK[c.v]]; ic = G.icon; d = `<b>${G.short}</b><br>무료 1단계<br>(${G.desc.replace('모든 타워 ', '')})`; }
+  else if (c.k === 'free') d = `내 탑 하나<br><b>공짜로 한 단계</b><br>강화`;
+  else if (c.k === 'accel') d = `내 탑 하나<br>각성 진행<br><b>+${Math.round(L.CARD_CFG.accel * 100)}%</b>`;
+  else if (c.k === 'chip') { const H = L.CHIP[L.CHIPS[c.v]]; ic = H.icon; d = `<b>${H.name}${c.r === 2 ? ' Lv+2' : ''}</b><br>${H.desc}`; }
+  else if (c.k === 'chest') d = `골드 또는 칩!<br><b>꽝 없음</b>`;
+  return { ic, nm: c.k === 'chip' ? L.CHIP[L.CHIPS[c.v]].name + ' 칩' : c.k === 'extra' ? '스킬 추가' : C.name, d };
+}
+let cardSig = '';
+function renderCards() {
+  const C = g.cards, on = g.mp && g.phase === 'cards' && C && C.hand && C.hand[me] && !g.isOver();
+  if (!on) { if (cardsEl.classList.contains('show')) { cardsEl.classList.remove('show'); cardSig = ''; } return; }
+  const mine = C.pick[me], fr = C.pick[1 - me], sec = Math.max(0, Math.ceil(g.timer));
+  const sig = [g.wave, JSON.stringify(C.hand[me]), mine, fr, sec].join('|');
+  if (sig !== cardSig) {
+    cardSig = sig;
+    const cards = C.hand[me].map((c, i) => { const f = cardInfo(c);
+      return `<button class="card r${c.r}${mine === i ? ' pick' : mine >= 0 ? ' dim' : ''}" data-i="${i}"><span class="ci">${f.ic}</span><span class="cn">${f.nm}</span><span class="cr">${RAR[c.r]}</span><span class="cd">${f.d}</span></button>`; }).join('');
+    const who = mine < 0 ? `${sec}초 안에 안 고르면 무작위로 골라져요` : fr >= 0 || fr == null ? '다음 웨이브 준비!' : `${OWN_NAME[1 - me]}가 고르는 중...`;
+    cardsEl.innerHTML = `<div class="cbx"><h3>🃏 ${g.wave}웨이브 돌파! 카드 1장</h3><p class="ct">${mine < 0 ? '하나를 눌러 고르세요' : '골랐어요!'}</p><div class="tbar"><i></i></div><div class="row">${cards}</div><p class="who">${who}</p></div>`;
+  }
+  const bar = cardsEl.querySelector('.tbar i'); if (bar) bar.style.width = Math.max(0, g.timer / L.CARD_CFG.time * 100) + '%';
+  if (!cardsEl.classList.contains('show')) cardsEl.classList.add('show');
+}
+cardsEl.addEventListener('click', e => {
+  const b = e.target.closest('.card'); if (!b || !g.cards || g.cards.pick[me] >= 0) return;
+  const i = +b.dataset.i;
+  if (doCmd({ a: 'card', i })) { if (isGuest()) g.cards.pick[me] = i; cardSig = ''; handleEvents(); renderCards(); }
+});
+
+// ===== 협동: 탑에 쓸 아이템 (무료 강화·각성 가속·칩). 누르면 '탑 고르기' 모드 =====
+let itemMode = null, invSig = '';
+function itemName(it) {
+  if (it.k === 'free') return '⬆️ 무료 강화';
+  if (it.k === 'accel') return '🔥 각성 가속';
+  const H = L.CHIP[L.CHIPS[it.c]]; return `${H.icon} ${H.name} 칩${it.n > 1 ? ' Lv+2' : ''}`;
+}
+const itemKey = it => it.k + (it.k === 'chip' ? it.c + '_' + it.n : '');
+function renderInv() {
+  const inv = (g.mp && my().inv) || [], groups = new Map();
+  for (const it of inv) { const k = itemKey(it); const q = groups.get(k); if (q) q.n2++; else groups.set(k, { it, n2: 1 }); }
+  const mk = itemMode ? itemKey(itemMode) : '';
+  const sig = [...groups.keys()].map(k => k + groups.get(k).n2).join(',') + '|' + mk + g.isOver();
+  if (sig === invSig) return;
+  invSig = sig;
+  if (itemMode && !groups.has(mk)) itemMode = null;
+  invEl.innerHTML = g.isOver() ? '' : [...groups.entries()].map(([k, q]) => `<button class="${k === mk ? 'on' : ''}" data-k="${k}">${itemName(q.it)}${q.n2 > 1 ? ' ×' + q.n2 : ''}</button>`).join('');
+}
+const ITEM_HINT = { free: '무료로 강화할 내 탑을 누르세요', accel: '각성을 앞당길 내 탑을 누르세요', chip: '칩을 끼울 내 탑(공격 탑 3단계 이상)을 누르세요' };
+function startItem(it) {
+  itemMode = it; setBuild(null); select(null); aimSkill = null; rsMode = false; invSig = '';
+  banner(itemName(it), ITEM_HINT[it.k] + ' · 빈 곳을 누르면 취소', false, 2.6);
+}
+invEl.addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  const it = (my().inv || []).find(x => itemKey(x) === b.dataset.k); if (!it) return;
+  if (itemMode && itemKey(itemMode) === b.dataset.k) { itemMode = null; invSig = ''; return; }
+  startItem(it);
+});
+// 고른 탑에 아이템 쓰기. 무료 강화로 진화(3갈래)하려면 창에서 갈래를 고른 뒤 ⬆️무료 버튼
+function tapItem(t) {
+  const it = itemMode;
+  if (!t) { itemMode = null; invSig = ''; toast('취소 · 아이템은 오른쪽 위에 보관돼요'); return; }
+  if (t.owner !== me) { toast('내 탑만 고를 수 있어요'); return; }
+  if (it.k === 'free' && t.state === 'ready' && t.lv === 3 && t.evo < 0) { itemMode = null; invSig = ''; select(t); popWarn('위의 갈래를 고른 뒤 ⬆️무료 버튼을 누르세요'); renderPop(); return; }
+  if (!g.canItem(me, it.k, t, it.c)) {
+    toast(it.k === 'free' ? (t.et >= 2 ? '이미 최종 단계예요' : '공사가 끝난 탑만 돼요')
+      : it.k === 'chip' ? (TOWER[t.type].noAtk ? '금광·깃발탑에는 못 끼워요' : t.lv < 3 ? '3단계 이상 탑만 끼울 수 있어요' : t.state === 'build' ? '공사가 끝나야 해요' : '이미 최대 Lv이에요')
+      : '이미 각성한 탑이에요');
+    return;
+  }
+  if (doCmd({ a: 'item', k: it.k, c: it.c, id: t.id })) { itemMode = null; invSig = ''; handleEvents(); }
+}
 
 // ---------- 전체 화면 ----------
 function isFull() { return !!(document.fullscreenElement || document.webkitFullscreenElement); }
@@ -1808,6 +1937,7 @@ function tapAt(e) {
     aimSkill = null; handleEvents(); renderSkills(); return;
   }
   const tl = tileAt(e);
+  if (itemMode) { tapItem(tl && g.towerAt(tl.c, tl.r)); return; }
   if (buildType) {
     if (!tl) { setBuild(null); return; }
     const t0 = g.towerAt(tl.c, tl.r);
@@ -1862,6 +1992,9 @@ function applyCmd(c, o) {
     case 'next': if (!g.canCall()) return false; g.callNext(); return true;
     case 'pause': setPaused(!!c.v); autoPaused = false; return true;
     case 'speed': setSpeed(c.v === 2 ? 2 : 1); return true;
+    case 'card': return c.i >= 0 && c.i <= 2 && g.pickCard(o, c.i | 0);
+    case 'item': return !!g.useItem && g.useItem(o, c.k, t, typeof c.c === 'number' ? c.c : undefined, typeof c.i === 'number' ? c.i : -1);
+    case 'rs': return !!g.resetSkill && g.resetSkill(o, c.k);
     case 'bye': if (o === 1) { guestGone = true; autoPaused = false; setPaused(false); banner('친구가 방에서 나갔어요', '혼자 계속할 수 있어요', false, 3); } return true;
   }
   return false;
@@ -1878,6 +2011,9 @@ function checkCmd(c) {
     case 'g': return g.canG(c.k, me);
     case 'sk': return g.canSkill(c.k, me);
     case 'next': return g.canCall();
+    case 'card': return g.phase === 'cards' && !!g.cards && g.cards.pick[me] < 0;
+    case 'item': return g.canItem(me, c.k, t, c.c);
+    case 'rs': return (my().rs || 0) > 0 && my().sk[c.k].cd > 0;
   }
   return true;
 }
@@ -2002,6 +2138,7 @@ function mpFrame(dt) {
     if (!alive && !guestGone && !paused && !g.isOver()) { setPaused(true); autoPaused = true; }
     else if (alive && autoPaused) { setPaused(false); autoPaused = false; banner('친구가 돌아왔어요!', '', false, 1.5); }
     waitMsg = autoPaused ? '📡 친구를 기다리는 중...' : '';
+    if (guestGone && g.phase === 'cards' && g.cards && g.cards.pick[1] < 0) g.pickCard(1, -1);
     snapT -= dt;
     if (snapT > 0) return;
     snapT = .2;
@@ -2066,7 +2203,7 @@ function frame(now) {
   if (aimSkill && !g.canSkill(aimSkill, me)) { aimSkill = null; }
   render(vdt, tNow);
   uiT -= dt;
-  if (uiT <= 0) { uiT = .1; renderCmd(); renderInfo(); renderSkills(); renderPop(); }
+  if (uiT <= 0) { uiT = .1; renderCmd(); renderInfo(); renderSkills(); renderPop(); if (g.mp) { renderCards(); renderInv(); } else if (invSig) { invEl.innerHTML = ''; invSig = ''; cardsEl.classList.remove('show'); } }
   else updatePopBar();
   renderHud();
 }
@@ -2084,6 +2221,7 @@ window.__td = {
   sel: () => sel,
   net: () => net, me: () => me, mp: v => openMp(v), cmd: c => doCmd(c),
   // 점검용: 네트워크 없이 협동 판(큰 맵)을 혼자 열어 봄
+  item: () => itemMode,
   testMp: () => { diff = 'endless'; me = 0; g = L.createGame(null, 'endless', { mp: true }); resetView(); },
 };
 

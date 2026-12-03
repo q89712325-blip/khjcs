@@ -168,6 +168,32 @@ const GLOBAL = {
 };
 const TARGETS = ['선두', '약한 적', '강한 적'];
 
+// ===== 협동 무한 전용: 카드 고르기 (5웨이브마다) =====
+// r: 0 일반(회색) · 1 희귀(파랑) · 2 전설(금색), w: 나올 확률 무게
+const CARD = {
+  gold:  { icon:'💰', name:'골드 주머니', w:10 },
+  chip:  { icon:'🔧', name:'발사체 칩',   w:9 },
+  reset: { icon:'☄️', name:'스킬 초기화', w:5 },
+  extra: { icon:'✨', name:'스킬 추가',   w:5 },
+  heal:  { icon:'❤️', name:'성문 수리',   w:6 },
+  free:  { icon:'⬆️', name:'무료 강화',   w:8 },
+  accel: { icon:'🔥', name:'각성 가속',   w:6 },
+  glob:  { icon:'🛡️', name:'공용 강화',   w:6 },
+  chest: { icon:'🎁', name:'보물 상자',   w:3 },
+};
+const CARDS = ['gold','chip','reset','extra','heal','free','accel','glob','chest'];
+const CARD_CFG = { every: 5, time: 20, breakAfter: 10, maxRs: 2, extraWaves: 5, healMax: 30, accel: .4 };
+// 발사체 칩 (카드로만 얻음, 공격 탑 3단계 이상, 탑당 1칸, 같은 칩이면 Lv↑ 최대 3)
+const CHIP = {
+  pierce: { name:'관통', icon:'🗡️', col:'#4dd0e1', desc:'적을 뚫고 뒤의 적까지 타격' },
+  rico:   { name:'도탄', icon:'🔁', col:'#ffa726', desc:'맞으면 주변 적에게 튕겨요' },
+  split:  { name:'분열', icon:'✳️', col:'#ce93d8', desc:'맞은 곳에서 작은 탄환이 퍼져요' },
+  exec:   { name:'처형', icon:'🔪', col:'#ef5350', desc:'체력이 조금 남은 적을 바로 처치' },
+};
+const CHIPS = ['pierce','rico','split','exec'];
+// 아직 안 넣은 기능은 카드에서 빠짐 (단계별로 켬)
+const FEAT = { chip: false, awaken: false };
+
 // ===== 길 계산 (맵마다 따로) =====
 function makeMap(cols, rows, pts0, decor) {
   const pts = pts0.map(([c, r]) => ({ x: c + .5, y: r + .5 }));
@@ -282,6 +308,8 @@ function createGame(seed, diff, opts) {
   g.mp = np > 1;
   g.pl = [];
   for (let i = 0; i < np; i++) g.pl.push({ gold: CFG.startGold, glob: { atk: 0, spd: 0, gold: 0 }, sk: { meteor: { cd: 0, auto: false }, freeze: { cd: 0, auto: false }, gold: { cd: 0, auto: false } }, goldT: 0, mineGold: 0, kills: 0 });
+  // 협동 전용: 스킬 초기화 보관 수(rs), 스킬 추가 횟수(sx)·끝나는 웨이브(sxw), 탑에 쓸 아이템(inv)
+  if (g.mp) for (const p of g.pl) { p.rs = 0; p.sx = { meteor: 0, freeze: 0, gold: 0 }; p.sxw = { meteor: 0, freeze: 0, gold: 0 }; p.inv = []; }
   // 예전 코드(혼자 하기·시뮬레이션)는 g.gold 처럼 0번 플레이어를 그대로 씀
   for (const k of ['gold', 'glob', 'sk', 'goldT', 'mineGold']) Object.defineProperty(g, k, { get: () => g.pl[0][k], set: v => { g.pl[0][k] = v; }, enumerable: true });
   const P = o => g.pl[o || 0];
@@ -396,7 +424,10 @@ function createGame(seed, diff, opts) {
       for (const e of g.enemies) if (!e.dead) { const t = e.boss ? S.bossT : S.t; e.stun = Math.max(e.stun, t); e.iceT = Math.max(e.iceT, t); }
       ev('skill', { k, o });
     } else { P(o).goldT = S.t; ev('skill', { k, o }); }
-    P(o).sk[k].cd = S.cd;
+    // 스킬 추가 카드: 남은 횟수가 있으면 대기시간 없이 한 번 더
+    const p = P(o);
+    if (g.mp && p.sx[k] > 0 && g.wave <= p.sxw[k]) { p.sx[k]--; p.sk[k].cd = 1; }
+    else p.sk[k].cd = S.cd;
     return true;
   };
   g.toggleAuto = (k, o) => (P(o).sk[k].auto = !P(o).sk[k].auto);
@@ -409,6 +440,108 @@ function createGame(seed, diff, opts) {
     }
   }
 
+  // ===== 카드 고르기 (협동 무한만) =====
+  const glKeys = ['atk', 'spd', 'gold'];
+  g.chipOk = t => FEAT.chip && t.state !== 'build' && !TOWER[t.type].noAtk && t.lv >= 3;
+  g.accelOk = t => FEAT.awaken && !t.awk && t.state !== 'build';
+  const own = (o, f) => g.towers.some(t => t.owner === o && f(t));
+  function cardOk(k, o) {
+    const p = P(o);
+    if (k === 'chip') return own(o, g.chipOk);
+    if (k === 'accel') return own(o, g.accelOk);
+    if (k === 'reset') return p.rs < CARD_CFG.maxRs;
+    if (k === 'heal') return g.lives < CARD_CFG.healMax;
+    if (k === 'glob') return glKeys.some(q => p.glob[q] < GLOBAL[q].max);
+    return true;
+  }
+  function makeCard(k, o) {
+    const R = g.crnd, w = g.wave, p = P(o);
+    if (k === 'gold') { const r = R() < .65 ? 0 : R() < .77 ? 1 : 2; return { k, r, v: Math.round((40 + 10 * w) * [1, 1.8, 3][r] / 5) * 5 }; }
+    if (k === 'heal') { const r = R() < .75 ? 0 : 1; return { k, r, v: r ? 8 : 4 }; }
+    if (k === 'chip') { const r = R() < .8 ? 1 : 2; return { k, r, v: (R() * CHIPS.length) | 0 }; }
+    if (k === 'extra') return { k, r: 1, v: (R() * SKILLS.length) | 0 };
+    if (k === 'glob') { const ok = glKeys.map((q, i) => i).filter(i => p.glob[glKeys[i]] < GLOBAL[glKeys[i]].max); return { k, r: 1, v: ok[(R() * ok.length) | 0] }; }
+    return { k, r: k === 'chest' ? 2 : k === 'free' ? 0 : 1, v: 0 };
+  }
+  function dealHand(o) {
+    const pool = CARDS.filter(k => cardOk(k, o)), hand = [];
+    while (hand.length < 3 && pool.length) {
+      let tot = 0; for (const k of pool) tot += CARD[k].w;
+      let x = g.crnd() * tot, i = 0;
+      for (; i < pool.length - 1; i++) { x -= CARD[pool[i]].w; if (x < 0) break; }
+      hand.push(makeCard(pool[i], o)); pool.splice(i, 1);
+    }
+    return hand;
+  }
+  function startCards() {
+    if (!g.crnd) g.crnd = mulberry32((rnd() * 4294967296) | 0);
+    g.phase = 'cards'; g.timer = CARD_CFG.time;
+    g.cards = { hand: g.pl.map((p, o) => dealHand(o)), pick: g.pl.map(() => -1) };
+    ev('cards', { w: g.wave });
+  }
+  function endCards() {
+    for (let o = 0; o < g.pl.length; o++) if (g.cards.pick[o] < 0) g.pickCard(o, -1);
+    g.phase = 'break'; g.timer = CARD_CFG.breakAfter;
+  }
+  // i < 0 이면 무작위 (시간 초과·친구가 나감)
+  g.pickCard = (o, i) => {
+    const C = g.cards;
+    if (g.phase !== 'cards' || !C || !C.hand[o] || C.pick[o] >= 0) return false;
+    const hand = C.hand[o];
+    if (i < 0) i = (g.crnd() * hand.length) | 0;
+    const c = hand[i]; if (!c) return false;
+    C.pick[o] = i;
+    const p = P(o), out = { o, k: c.k, r: c.r, v: c.v, auto: false };
+    if (c.k === 'gold') p.gold += c.v;
+    else if (c.k === 'heal') g.lives += c.v;
+    else if (c.k === 'reset') p.rs = Math.min(CARD_CFG.maxRs, p.rs + 1);
+    else if (c.k === 'extra') { const k = SKILLS[c.v]; p.sx[k]++; p.sxw[k] = g.wave + CARD_CFG.extraWaves; }
+    else if (c.k === 'glob') { const k = glKeys[c.v]; if (p.glob[k] < GLOBAL[k].max) { p.glob[k]++; dirty(); } else p.gold += g.gCost(k, o); }
+    else if (c.k === 'free') p.inv.push({ k: 'free' });
+    else if (c.k === 'accel') p.inv.push({ k: 'accel' });
+    else if (c.k === 'chip') p.inv.push({ k: 'chip', c: c.v, n: c.r === 2 ? 2 : 1 });
+    else if (c.k === 'chest') {
+      // 보물 상자: 칩을 끼울 탑이 있으면 반반, 없으면 골드 (꽝 없음)
+      if (own(o, g.chipOk) && g.crnd() < .5) { const ci = (g.crnd() * CHIPS.length) | 0; p.inv.push({ k: 'chip', c: ci, n: 1 }); out.chip = ci; }
+      else { const v = Math.round((80 + 20 * g.wave) / 5) * 5; p.gold += v; out.gold = v; }
+    }
+    ev('card', out);
+    if (C.pick.every(x => x >= 0)) endCards();
+    return true;
+  };
+  // 아이템을 내 탑에 쓰기 (무료 강화·각성 가속·칩). i: 진화 갈래
+  g.hasItem = (o, k, c) => g.mp && P(o).inv.findIndex(it => it.k === k && (c == null || it.c === c));
+  g.canItem = (o, k, t, c) => {
+    if (!g.mp || !t || t.owner !== o || over()) return false;
+    if (g.hasItem(o, k, c) < 0) return false;
+    if (k === 'free') return t.state === 'ready' && t.et < 2;
+    if (k === 'accel') return g.accelOk(t);
+    if (k === 'chip') return g.chipOk(t) && !(t.chip && t.chip.c === c && t.chip.lv >= 3);
+    return false;
+  };
+  g.useItem = (o, k, t, c, i) => {
+    if (!g.canItem(o, k, t, c)) return false;
+    const p = P(o), ii = g.hasItem(o, k, c), it = p.inv[ii];
+    if (k === 'free') {
+      let cost, ok;
+      if (t.lv < 3) { cost = g.upCost(t); p.gold += cost; ok = g.upgrade(t); }
+      else if (t.et === 1) { cost = g.evo2Cost(t); p.gold += cost; ok = g.evolve2(t); }
+      else if (i >= 0 && i <= 2) { cost = g.evoCost(t); p.gold += cost; ok = g.evolve(t, i); }
+      else return false;
+      if (!ok) { p.gold -= cost; return false; }
+      t.spent -= cost;   // 공짜로 받은 강화는 판매 값에 안 들어감
+    } else if (k === 'accel') { if (!g.accelAdd || !g.accelAdd(t)) return false; }
+    else if (k === 'chip') { if (!g.addChip || !g.addChip(t, c, it.n)) return false; }
+    p.inv.splice(ii, 1);
+    ev('item', { k, c, tid: t.id, x: t.x, y: t.y, o });
+    return true;
+  };
+  g.resetSkill = (o, k) => {
+    const p = P(o);
+    if (!g.mp || !SKILL[k] || p.rs <= 0 || p.sk[k].cd <= 0 || over()) return false;
+    p.rs--; p.sk[k].cd = 0; ev('rs', { k, o }); return true;
+  };
+
   // 협동은 한 웨이브에 몹 2배 (간격은 절반, 보스는 2.5초 간격)
   g.waveInfo = w => {
     const wi = waveInfo(w); if (!g.mp) return wi;
@@ -417,6 +550,7 @@ function createGame(seed, diff, opts) {
   };
   function startWave(w) {
     g.wave = w; g.phase = 'wave'; g.waveTime = 0; g.sq = []; g.sqi = 0;
+    if (g.mp) for (const p of g.pl) for (const k of SKILLS) if (w > p.sxw[k]) p.sx[k] = 0;
     let t = 0;
     for (const grp of (g.mp ? g.waveInfo(w).groups : waveGroups(w))) {
       const gap = g.mp ? (ENEMY[grp.t].boss ? 2.5 : GAP[grp.t] / 2) : GAP[grp.t];
@@ -581,6 +715,7 @@ function createGame(seed, diff, opts) {
     // 진행 단계
     if (g.phase === 'countdown') { g.timer -= STEP; if (g.timer <= 0) startWave(1); }
     else if (g.phase === 'break') { g.timer -= STEP; if (g.timer <= 0) startWave(g.wave + 1); }
+    else if (g.phase === 'cards') { g.timer -= STEP; if (g.timer <= 0) endCards(); }
     if (g.phase === 'wave') {
       g.waveTime += STEP;
       while (g.sqi < g.sq.length && g.sq[g.sqi].at <= g.waveTime) spawn(g.sq[g.sqi++].type);
@@ -649,12 +784,13 @@ function createGame(seed, diff, opts) {
         P(t.owner).gold += v; t.earned += v; P(t.owner).mineGold += v; ev('mine', { x: t.x, y: t.y, gold: v, jp, o: t.owner });
       }
       if (g.wave >= g.maxWave) { g.phase = 'won'; ev('won'); }
+      else if (g.mp && g.wave % CARD_CFG.every === 0) startCards();
       else { g.phase = 'break'; g.timer = CFG.breakTime; }
     }
   };
   return g;
 }
 
-const API = { STEP, MAP, BIG, COLS, ROWS, CFG, DIFF, DIFFS, SKILL, SKILLS, ENEMY, TOWER, TYPES, UPG, EVO, GLOBAL, TARGETS, PATH, DECOR, DECOR_SET, BUILDABLE, posAt, waveInfo, statsOf, createGame };
+const API = { CARD, CARDS, CARD_CFG, CHIP, CHIPS, FEAT, STEP, MAP, BIG, COLS, ROWS, CFG, DIFF, DIFFS, SKILL, SKILLS, ENEMY, TOWER, TYPES, UPG, EVO, GLOBAL, TARGETS, PATH, DECOR, DECOR_SET, BUILDABLE, posAt, waveInfo, statsOf, createGame };
 root.TDLogic = API;
 })(typeof window !== 'undefined' ? window : globalThis);
