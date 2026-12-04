@@ -149,6 +149,10 @@ button{font-family:inherit;cursor:pointer;color:inherit}
 .db.lock{filter:grayscale(1) brightness(.6)}
 .db.shake{animation:shake .35s}
 @keyframes shake{25%{transform:translateX(-6px)}75%{transform:translateX(6px)}}
+.qb{margin-top:8px;width:100%;min-height:38px;border:2px solid #6d8fb0;border-radius:10px;background:linear-gradient(#34506b,#1f3245);font-size:13px;color:#e3f2fd}
+.qb b{color:#80d8ff}
+.qb.lo{border-color:#8d7b5a;background:linear-gradient(#4a3c28,#2c2216)}
+.qb.lo b{color:#ffcc80}
 #start .hint{margin:10px 0 0;font-size:12px;color:#b9a27c;line-height:1.45}
 #start .hint b{color:#7dff8a}
 /* 두 폰 협동 */
@@ -282,6 +286,7 @@ body.land #pop{width:310px}
 <div id="leave"><div class="box"><h2>방에서 나갈까요?</h2><p>나가면 이 판은 끝나요</p><div class="btns"><button id="lStay">계속하기</button><button id="lGo" class="sub">나가기</button></div></div></div>
 <div id="over"><div class="box"><h2 id="oTitle"></h2><p id="oText"></p><div class="btns"><button id="oBtn">다시 하기</button><button id="oMenu" class="sub">난이도 선택</button></div></div></div>
 <div id="start"><div class="box"><h2>🏰 성문 수비대</h2><p class="sub">난이도를 고르세요</p><div id="dlist"></div>
+  <button id="bQ" class="qb"></button>
   <p class="hint">아래 버튼으로 탑을 짓고, <b>지은 탑을 누르면</b> 작은 창에서 강화·진화<br>스킬 ☄️⛄🪙(맵 오른쪽 위): 누르면 사용 · <b>꾹 누르면 자동</b>/수동<br>모든 탑 강화(⚔️⏩💰)도 탑 창 맨 아래에 있어요 · 🔊 소리 켜기/끄기</p></div></div>
 <script>
 /*LOGIC*/
