@@ -75,6 +75,15 @@ const TOWER = {
   flag:   { name:'깃발탑', icon:'🚩', cost:90, build:2.5, dmg:0, rate:0, range:1.5, noAtk:true, aura:[.2, .3, .4], color:'#e53935', desc:'공격은 못 하지만 가까운 탑들을 강화 (여러 개는 안 겹쳐요)' },
 };
 const TYPES = ['arrow','cannon','frost','magic','poison','lightning','wind','quake','mine','flag'];
+// ===== 태초탑 = 변기탑 (협동 무한만): 내 신화 탑 2개(종류 달라도 됨)가 옆 칸에 붙어 있으면 '태초 합체'. 직접 지을 수 없음 =====
+// 똥 폭탄(범위 피해) → 떨어진 자리에 똥 웅덩이(느리게 + 계속 피해) + 웅덩이 주변 파리 떼가 물어요. 6초마다 파리 대폭주
+TOWER.toilet = { name:'태초 변기탑', icon:'🚽', cost:0, build:0, dmg:1550, rate:.6, range:4.6, splash:1.3, proj:'poop', pspd:6.5, prime:true, color:'#8d6e63', desc:'똥 폭탄 + 똥 웅덩이 + 파리 떼' };
+// cost 합체 골드, time 공사(초), max 1인당 개수(신화 개수와 따로), zr·zt 웅덩이 반경·시간, zd 웅덩이 초당 피해(공격력 대비), zs 웅덩이 감속,
+// zn 탑 하나당 웅덩이 수, fr 파리 범위(웅덩이 반경 배수), fd 파리 한 번 무는 피해(공격력 대비), fn 파리가 한 번에 무는 적 수, fc 무는 간격(초),
+// sk 파리 대폭주 피해 배수, sv 냄새: 받는 피해 증가, svT 냄새 시간(초)
+const PRIME_CFG = { cost: 600, time: 12, max: 1, zr: 1.1, zt: 4, zd: .23, zs: .35, zn: 3, fr: 1.7, fd: .07, fn: 6, fc: .5, sk: 1, sv: .25, svT: 3 };
+const PRIME = { name:'태초 변기탑', icon:'🚽', sk:'파리 대폭주', desc:'6초마다 파리 떼가 사거리 안 모든 적을 물어요 + 냄새로 3초 동안 받는 피해 +25%' };
+const TYPES_ALL = TYPES.concat(['toilet']);
 // 업그레이드: Lv별 비용 배수, 공사 시간, 공격력 배수, 사거리 추가
 const UPG = { cost:[0, .7, 1.0], time:[0, 3, 4.5], dmg:[1, 1.75, 3.0], range:[0, .25, .5] };
 
@@ -327,16 +336,16 @@ function applyEvo(s, E) {
     'wind','pierce','stunAll','jp','jpMul','bounty','bd','bs','br']) if (E[k] != null) s[k] = E[k];
 }
 function statsOf(type, lv, evo, glob, tier) {
-  const B = TOWER[type], li = Math.min(lv, 3) - 1;
+  const B = TOWER[type], li = Math.min(lv, 3) - 1, um = B.prime ? 1 : UPG.dmg[li];
   const s = {
-    dmg: B.dmg * UPG.dmg[li], rate: B.rate, range: B.range + (B.mine ? 0 : UPG.range[li]), splash: B.splash || 0,
+    dmg: B.dmg * um, rate: B.rate, range: B.range + (B.mine || B.prime ? 0 : UPG.range[li]), splash: B.splash || 0,
     slow: B.slow || 0, slowT: B.slowT || 0, dot: (B.dot || 0) * UPG.dmg[li], dotT: B.dotT || 0, maxStack: B.maxStack || 0,
     pierce: !!B.pierce, bossMul: B.bossMul || 1, multi: 1, crit: 0, critMul: 1, stun: 0, stunT: 0, freeze: 0, freezeT: 0,
     chain: 0, chainFall: 0, burn: 0, pulse: !!B.pulse, shred: 0, knock: 0, knockD: 0, vuln: 0,
     strike: !!B.strike, wind: B.wind || 0, quake: !!B.quake, stunAll: B.stunAll || 0, noAtk: !!B.noAtk,
     mine: B.mine ? B.mine[li] : 0, jp: 0, jpMul: 1, bounty: 0, bd: B.aura ? B.aura[li] : 0, bs: 0, br: 0,
   };
-  if (evo >= 0) {
+  if (evo >= 0 && EVO[type]) {
     const E = EVO[type][evo];
     applyEvo(s, E);
     if ((tier || 1) >= 2) applyEvo(s, E.t2);
@@ -415,7 +424,7 @@ function createGame(seed, diff, opts) {
 
   g.build = (type, c, r, o) => {
     const B = TOWER[type], p = P(o);
-    if (!B || over() || !g.tileFree(c, r) || p.gold < B.cost) return null;
+    if (!B || B.prime || over() || !g.tileFree(c, r) || p.gold < B.cost) return null;
     p.gold -= B.cost;
     const t = { id: g.nid++, type, c, r, x: c + .5, y: r + .5, lv: 1, evo: -1, et: 0, spent: B.cost, state: 'build', bt: 0, btMax: B.build, cd: 0, tgt: 0, kills: 0, dmg: 0, earned: 0, ang: -Math.PI / 2, _s: null, owner: o || 0, ap: 0, awk: false };
     g.towers.push(t); g.occ.set(r * COLS + c, t); ev('place', { t });
@@ -513,7 +522,7 @@ function createGame(seed, diff, opts) {
   // ===== 카드 고르기 (협동 무한만) =====
   const glKeys = ['atk', 'spd', 'gold'];
   g.chipOk = t => FEAT.chip && t.state !== 'build' && !TOWER[t.type].noAtk && t.lv >= 3;
-  g.accelOk = t => FEAT.awaken && !t.awk && t.state !== 'build';
+  g.accelOk = t => FEAT.awaken && !t.awk && t.state !== 'build' && !!AWAKEN[t.type];
   const own = (o, f) => g.towers.some(t => t.owner === o && f(t));
   function cardOk(k, o) {
     const p = P(o);
@@ -642,7 +651,7 @@ function createGame(seed, diff, opts) {
   };
   // 지을 수 있는 수: 10웨이브마다 1개 (최대 10), 지금 가진 수(공사 중 포함)로 셈
   g.mythCap = () => g.mp ? Math.min(MYTH_CFG.max, Math.floor(g.wave / MYTH_CFG.every)) : 0;
-  g.mythN = o => { let n = 0; for (const t of g.towers) if (t.owner === o && (t.et >= 3 || (t.pend && t.pend.et === 3))) n++; return n; };
+  g.mythN = o => { let n = 0; for (const t of g.towers) if (t.owner === o && t.type !== 'toilet' && (t.et >= 3 || (t.pend && t.pend.et === 3))) n++; return n; };
   g.mythCost = t => Math.round(TOWER[t.type].cost * MYTH_CFG.cost / 5) * 5;
   g.canMyth = t => !over() && !!g.mythMate(t) && g.mythN(t.owner) < g.mythCap() && P(t.owner).gold >= g.mythCost(t);
   g.mythMerge = t => {
@@ -659,6 +668,55 @@ function createGame(seed, diff, opts) {
     ev('myth', { t, x: t.x, y: t.y, qx: q.x, qy: q.y, o: t.owner, k: t.type });
     return true;
   };
+  // ===== 태초 합체 (변기탑): 내 신화 탑 2개 (종류 달라도 됨) =====
+  const primeOk = (t, q) => q && q !== t && q.owner === t.owner && q.et === 3 && q.type !== 'toilet' && q.state === 'ready';
+  g.primeMate = t => {
+    if (!g.mp || !t || t.et !== 3 || t.type === 'toilet' || t.state !== 'ready') return null;
+    for (const [dc, dr] of NB) { const q = g.towerAt(t.c + dc, t.r + dr); if (primeOk(t, q)) return q; }
+    return null;
+  };
+  g.primeN = o => { let n = 0; for (const t of g.towers) if (t.owner === o && t.type === 'toilet') n++; return n; };
+  g.primeCost = () => PRIME_CFG.cost;
+  g.canPrime = t => !over() && !!g.primeMate(t) && g.primeN(t.owner) < PRIME_CFG.max && P(t.owner).gold >= PRIME_CFG.cost;
+  g.primeMerge = t => {
+    if (!g.canPrime(t)) return false;
+    const q = g.primeMate(t), c = PRIME_CFG.cost;
+    P(t.owner).gold -= c;
+    if (q.chip && (!t.chip || q.chip.gr > t.chip.gr)) t.chip = q.chip;
+    // 칩은 공격하는 변기탑에 그대로 (금광·깃발 신화에서 온 칩은 없음), 각성은 변기탑엔 없음
+    t.spent += q.spent + c; t.kills += q.kills; t.dmg += q.dmg; t.earned += q.earned;
+    g.towers.splice(g.towers.indexOf(q), 1); g.occ.delete(q.r * COLS + q.c); q.dead = true;
+    const from = t.type;
+    t.type = 'toilet'; t.lv = 3; t.evo = -1; t.awk = false; t.ap = 0; t.tgt = 0;
+    t.state = 'upgrade'; t.pend = { et: 4 }; t.bt = 0; t.btMax = PRIME_CFG.time; t.mcd = 1; dirty();
+    ev('prime', { t, x: t.x, y: t.y, qx: q.x, qy: q.y, o: t.owner, k: from, k2: q.type });
+    return true;
+  };
+  // 똥 웅덩이: 맞은 자리에 남아 위의 적을 느리게 + 계속 피해, 주변 파리 떼가 0.5초마다 물어요
+  g.zones = [];
+  const PIERCE = { pierce: true, bossMul: 1 };
+  function addZone(src, s, x, y) {
+    let n = 0, old = -1;
+    for (let i = 0; i < g.zones.length; i++) if (g.zones[i].src === src) { n++; if (old < 0) old = i; }
+    if (n >= PRIME_CFG.zn) g.zones.splice(old, 1);
+    g.zones.push({ src, x, y, r: PRIME_CFG.zr, t: PRIME_CFG.zt, dps: s.dmg * PRIME_CFG.zd, fly: s.dmg * PRIME_CFG.fd, fc: PRIME_CFG.fc * .5 });
+    ev('poo', { x, y, r: PRIME_CFG.zr, d: PRIME_CFG.zt, o: src.owner });
+  }
+  function zoneStep() {
+    for (let i = g.zones.length - 1; i >= 0; i--) {
+      const z = g.zones[i];
+      if ((z.t -= STEP) <= 0 || z.src.dead) { g.zones.splice(i, 1); continue; }
+      for (const e of inRange(z.x, z.y, z.r, tmp2)) {
+        if (PRIME_CFG.zs >= e.slow || e.slowT <= 0) { e.slow = PRIME_CFG.zs; e.slowT = Math.max(e.slowT, .25); }
+        hurt(e, z.dps * STEP, PIERCE, z.src, 1);
+      }
+      if ((z.fc -= STEP) <= 0) {
+        z.fc = PRIME_CFG.fc;
+        const L = inRange(z.x, z.y, z.r * PRIME_CFG.fr, tmp2);
+        for (let j = 0; j < L.length && j < PRIME_CFG.fn; j++) hurt(L[j], z.fly, PIERCE, z.src, 1);
+      }
+    }
+  }
   // 신화 탑 고유 능력 (6초마다, 사거리 안에 적이 있을 때)
   const byDist = (a, b) => b.dist - a.dist;
   function mythSkill(t, s) {
@@ -689,6 +747,10 @@ function createGame(seed, diff, opts) {
         else if (e.boss) { e.slow = Math.max(e.slow, .5); e.slowT = Math.max(e.slowT, 1.5); }
         hurt(e, d, s, t, 1);
       }
+    } else if (k === 'toilet') {
+      // 파리 대폭주: 사거리 안 모두 물고 냄새 (받는 피해↑)
+      ex.pts = L.slice().sort(byDist).slice(0, 10).map(e => ({ x: e.x, y: e.y }));
+      for (const e of L) { if (PRIME_CFG.sv >= e.vuln || e.vulnT <= 0) { e.vuln = PRIME_CFG.sv; e.vulnT = PRIME_CFG.svT; } hurt(e, d * PRIME_CFG.sk, PIERCE, t, 1); }
     } else if (k === 'quake') {
       ex.r = s.range * 1.5;
       for (const e of L) { e.stun = Math.max(e.stun, e.boss ? .6 : 1.2); hurt(e, d * 2, s, t, 1); }
@@ -700,7 +762,7 @@ function createGame(seed, diff, opts) {
   const awOn = () => g.mp && FEAT.awaken;
   function aw(t, q, v) {
     if (!t || t.awk || !awOn()) return;
-    const A = AWAKEN[t.type]; if (A.q !== q) return;
+    const A = AWAKEN[t.type]; if (!A || A.q !== q) return;
     t.ap += v; if (t.ap >= A.goal) awaken(t);
   }
   function awaken(t) { t.awk = true; t.ap = AWAKEN[t.type].goal; dirty(); ev('awaken', { t, o: t.owner, x: t.x, y: t.y, k: t.type }); }
@@ -927,6 +989,7 @@ function createGame(seed, diff, opts) {
       onHit(p.e, s, p.src);
     }
     if (p.src && p.src.chip && !p.src.dead) chipProc(p.src, p.e, p.dmg, p.tx, p.ty);
+    if (p.kind === 'poop' && p.src && !p.src.dead) addZone(p.src, s, p.tx, p.ty);
   }
 
   g.step = () => {
@@ -950,7 +1013,7 @@ function createGame(seed, diff, opts) {
           const was = t.state;
           if (t.pend) { if (t.pend.lv) t.lv = t.pend.lv; if (t.pend.evo != null) { t.evo = t.pend.evo; t.et = 1; } if (t.pend.et) t.et = t.pend.et; t.pend = null; }
           t.state = 'ready'; dirty(); t.cd = .2;
-          ev('done', t.et >= 3 && was === 'upgrade' ? { t, was, my: 1 } : { t, was });
+          ev('done', t.et >= 4 ? { t, was, pr: 1 } : t.et >= 3 && was === 'upgrade' ? { t, was, my: 1 } : { t, was });
           if (g.phase === 'prep') { g.phase = 'countdown'; g.timer = CFG.firstDelay; ev('firstReady'); }
         }
         continue;
@@ -963,6 +1026,7 @@ function createGame(seed, diff, opts) {
       }
       if (t.et >= 3 && (t.mcd = (t.mcd || 0) - STEP) <= 0) t.mcd = mythSkill(t, g.stats(t)) ? MYTH_CFG.cd : .5;
     }
+    if (g.zones.length) zoneStep();
     // 적
     for (const e of g.enemies) {
       if (e.dead) continue;
@@ -1014,6 +1078,6 @@ function createGame(seed, diff, opts) {
   return g;
 }
 
-const API = { AWAKEN, CARD, CARDS, CARD_CFG, CHIP, CHIPS, CHIP_GR, CHIP_X, CHIP_V, chipPack, chipUnpack, chipOdds, MYTH, MYTH_CFG, FEAT, STEP, MAP, BIG, COLS, ROWS, CFG, DIFF, DIFFS, SKILL, SKILLS, ENEMY, TOWER, TYPES, UPG, EVO, GLOBAL, TARGETS, PATH, DECOR, DECOR_SET, BUILDABLE, posAt, waveInfo, statsOf, createGame };
+const API = { AWAKEN, CARD, CARDS, CARD_CFG, CHIP, CHIPS, CHIP_GR, CHIP_X, CHIP_V, chipPack, chipUnpack, chipOdds, MYTH, MYTH_CFG, PRIME, PRIME_CFG, TYPES_ALL, FEAT, STEP, MAP, BIG, COLS, ROWS, CFG, DIFF, DIFFS, SKILL, SKILLS, ENEMY, TOWER, TYPES, UPG, EVO, GLOBAL, TARGETS, PATH, DECOR, DECOR_SET, BUILDABLE, posAt, waveInfo, statsOf, createGame };
 root.TDLogic = API;
 })(typeof window !== 'undefined' ? window : globalThis);

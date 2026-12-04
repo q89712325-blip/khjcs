@@ -20,7 +20,7 @@ const isGuest = () => !!net && net.role === 'guest';
 let ts = 32, ox = 0, oy = 0, dpr = 1, W = 0, H = 0, bg = null, mapBg = null, hudH = 0;
 // 카메라: 화면 왼쪽 위에 보이는 칸 좌표 (혼자 하기는 항상 0)
 let camX = 0, camY = 0;
-let fx = [], texts = [], flashT = 0, shakeT = 0;
+let fx = [], texts = [], flashT = 0, shakeT = 0, poos = [];   // poos: 똥 웅덩이 그림 (사건으로 받아 시간만큼 보여 줌)
 let sellArm = 0, infoTip = null, infoTipT = 0, toastMsg = null, toastT = 0;
 let cmdSig = '', btns = [];
 const X = x => ox + (x - camX) * ts, Y = y => oy + (y - camY) * ts;
@@ -98,6 +98,10 @@ const SFX = {
   exec:    [.15, .35, () => { noise(.18, .2, 6000, 800, 'bandpass'); tone(300, 90, .25, 'sawtooth', .07); }],
   awaken:  [.4,  1,   () => { notes([523, 784, 1047, 1568], .08, 'triangle', .1, .08); tone(2093, 3136, .5, 'sine', .04, .3); noise(.5, .05, 8000, 5000, 'highpass', .25); }],
   myth:    [.5,  1.4, () => { notes([392, 523, 659, 784, 1047, 1319], .07, 'triangle', .1, .07); tone(1568, 3136, .7, 'sine', .05, .45); noise(.8, .08, 9000, 4000, 'highpass', .3); tone(98, 49, .9, 'sine', .25); }],
+  poop:    [.12, .2,  () => { tone(760, 260, .2, 'triangle', .07); noise(.12, .06, 2500, 900, 'bandpass'); }],
+  squish:  [.12, .3,  () => { tone(170, 55, .22, 'sawtooth', .1); tone(120, 70, .16, 'square', .04, .05); noise(.18, .22, 700, 140); }],
+  flush:   [.8,  1.6, () => { noise(1.3, .3, 350, 2600, 'bandpass'); noise(1.1, .22, 2400, 280, 'bandpass', .35); tone(330, 140, .5, 'sine', .06, .9); tone(260, 120, .4, 'sine', .05, 1.1); }],
+  buzz:    [.3,  .5,  () => { tone(190, 215, .45, 'sawtooth', .035); tone(245, 225, .4, 'sawtooth', .025, .05); }],
   mys:     [.2,  .4,  () => { tone(880, 1760, .18, 'triangle', .06); tone(1320, 2640, .22, 'sine', .04, .06); }],
   card:    [.3,  .5,  () => { noise(.12, .12, 3000, 1200, 'bandpass'); notes([660, 880, 1175], .07, 'triangle', .09, .07); }],
   win:     [2,   1.2, () => notes([523, 659, 784, 1047], .15, 'triangle', .14, .15)],
@@ -133,7 +137,7 @@ function newGame(d) {
 function resetView() {
   setMap();
   aimSkill = null;
-  sel = null; buildType = null; ghost = null; fx = []; texts = []; paused = false; speed = 1; acc = 0;
+  sel = null; buildType = null; ghost = null; fx = []; texts = []; poos = []; paused = false; speed = 1; acc = 0;
   $('bPause').classList.remove('on'); $('bSpeed').textContent = '1x'; $('bSpeed').classList.remove('on');
   $('over').classList.remove('show'); $('start').classList.remove('show');
   cmdSig = ''; popSig = ''; autoPaused = false; waitMsg = '';
@@ -1343,6 +1347,92 @@ const EVD = {
     }
   },
 };
+// --- 태초 변기탑: 금 받침 위 황금 테 변기, 뚜껑 위 왕관, 변기 안에서 눈 달린 똥이 들썩들썩, 파리가 빙빙 ---
+const POO = { d: '#6b3f1d', m: '#8d5a2b', l: '#b27c46', ln: '#3a200c' };
+function toiletBack(c, s, lv, evo, et, acc) {
+  stoneBase(c, s, 3, ['#b8862b', '#d9ab3f']);
+  const S = v => v * s, lw = Math.max(1, s * .035); c.lineWidth = lw; c.strokeStyle = TOL;
+  // 물탱크
+  rrc(c, S(-.27), S(-.98), S(.54), S(.46), S(.07)); c.fillStyle = '#fbfbf7'; c.fill(); c.stroke();
+  c.fillStyle = 'rgba(120,130,170,.18)'; c.fillRect(S(.13), S(-.94), S(.12), S(.4));
+  rrc(c, S(-.3), S(-1.03), S(.6), S(.09), S(.04)); c.fillStyle = '#ffca28'; c.fill(); c.stroke();
+  // 물 내리는 손잡이 (금)
+  c.lineWidth = S(.05); c.beginPath(); c.moveTo(S(-.22), S(-.84)); c.lineTo(S(-.36), S(-.8)); c.stroke();
+  c.lineWidth = S(.025); c.strokeStyle = '#ffe082'; c.stroke(); c.lineWidth = lw; c.strokeStyle = TOL;
+  c.fillStyle = '#ffca28'; c.beginPath(); c.arc(S(-.22), S(-.84), S(.035), 0, 7); c.fill(); c.stroke();
+  // 탱크 위 작은 왕관 (태초)
+  c.beginPath(); c.moveTo(S(-.12), S(-1.03)); c.lineTo(S(-.13), S(-1.13)); c.lineTo(S(-.06), S(-1.07)); c.lineTo(0, S(-1.15)); c.lineTo(S(.06), S(-1.07)); c.lineTo(S(.13), S(-1.13)); c.lineTo(S(.12), S(-1.03)); c.closePath();
+  c.fillStyle = '#ffd54f'; c.fill(); c.stroke();
+  c.fillStyle = '#e53935'; c.beginPath(); c.arc(0, S(-1.06), S(.02), 0, 7); c.fill();
+  // 열린 뚜껑 (금색, 탱크 앞에 세워짐)
+  c.beginPath(); c.moveTo(S(-.25), S(-.42)); c.quadraticCurveTo(S(-.29), S(-.86), 0, S(-.88)); c.quadraticCurveTo(S(.29), S(-.86), S(.25), S(-.42)); c.closePath();
+  c.fillStyle = '#ffc107'; c.fill(); c.stroke();
+  c.beginPath(); c.moveTo(S(-.17), S(-.46)); c.quadraticCurveTo(S(-.2), S(-.78), 0, S(-.79)); c.quadraticCurveTo(S(.2), S(-.78), S(.17), S(-.46)); c.closePath();
+  c.fillStyle = '#ffe082'; c.fill();
+  c.fillStyle = 'rgba(255,255,255,.55)'; c.beginPath(); c.ellipse(S(-.09), S(-.7), S(.04), S(.08), .3, 0, 7); c.fill();
+  // 변기 테두리 (뒤쪽 반) + 안의 물
+  c.beginPath(); c.ellipse(0, S(-.3), S(.37), S(.15), 0, 0, 7); c.fillStyle = '#fbfbf7'; c.fill(); c.stroke();
+  c.beginPath(); c.ellipse(0, S(-.29), S(.29), S(.1), 0, 0, 7); c.fillStyle = '#4db6ac'; c.fill();
+  c.fillStyle = 'rgba(255,255,255,.45)'; c.beginPath(); c.ellipse(S(-.12), S(-.31), S(.08), S(.025), 0, 0, 7); c.fill();
+}
+function toiletFront(c, s) {
+  const S = v => v * s, lw = Math.max(1, s * .035); c.lineWidth = lw; c.strokeStyle = TOL;
+  // 변기 몸통 (앞쪽 반) + 금 띠
+  c.beginPath(); c.moveTo(S(-.37), S(-.3)); c.ellipse(0, S(-.3), S(.37), S(.15), 0, Math.PI, 0, true);
+  c.quadraticCurveTo(S(.34), S(-.05), S(.18), S(.04)); c.lineTo(S(.22), S(.12)); c.lineTo(S(-.22), S(.12)); c.lineTo(S(-.18), S(.04)); c.quadraticCurveTo(S(-.34), S(-.05), S(-.37), S(-.3)); c.closePath();
+  c.fillStyle = '#fbfbf7'; c.fill(); c.stroke();
+  c.save(); c.clip(); c.fillStyle = 'rgba(110,120,170,.2)'; c.fillRect(S(.08), S(-.3), S(.35), S(.5)); c.restore();
+  c.beginPath(); c.ellipse(0, S(-.3), S(.37), S(.15), 0, 0, Math.PI); c.lineWidth = S(.07); c.strokeStyle = TOL; c.stroke();
+  c.lineWidth = S(.04); c.strokeStyle = '#ffca28'; c.stroke(); c.lineWidth = lw; c.strokeStyle = TOL;
+  rrc(c, S(-.25), S(.08), S(.5), S(.08), S(.03)); c.fillStyle = '#ffca28'; c.fill(); c.stroke();
+  c.fillStyle = 'rgba(255,255,255,.7)'; c.beginPath(); c.ellipse(S(-.2), S(-.12), S(.04), S(.09), .5, 0, 7); c.fill();
+}
+// 똥 (눈 달린 소프트아이스크림 모양): 그림 하나를 미리 그려 두고 씀. face 0 웃음, 1 놀람(날아갈 때)
+function pooSprite(sz, face) {
+  const w = Math.ceil(sz * 1.25), h = Math.ceil(sz * 1.25);
+  return cached(`poo|${Math.round(sz)}|${face}`, w, h, c => {
+    const S = v => v * sz; c.translate(w / 2, h * .58);
+    c.lineWidth = Math.max(1, sz * .07); c.strokeStyle = POO.ln;
+    const blob = (y, rx, ry, col) => { c.beginPath(); c.ellipse(0, S(y), S(rx), S(ry), 0, 0, 7); c.fillStyle = col; c.fill(); c.stroke(); };
+    blob(.22, .48, .2, POO.d); blob(.02, .38, .18, POO.m); blob(-.17, .27, .15, POO.m);
+    c.beginPath(); c.moveTo(S(-.13), S(-.27)); c.quadraticCurveTo(S(-.05), S(-.5), S(.1), S(-.44)); c.quadraticCurveTo(S(.02), S(-.38), S(.08), S(-.28)); c.closePath(); c.fillStyle = POO.m; c.fill(); c.stroke();
+    c.fillStyle = POO.l; for (const [a, b, r] of [[-.22, .12, .08], [-.18, -.08, .06], [-.1, -.24, .045]]) { c.beginPath(); c.ellipse(S(a), S(b), S(r * 1.4), S(r * .6), -.3, 0, 7); c.fill(); }
+    // 눈
+    for (const sx of [-1, 1]) { c.fillStyle = '#fff'; c.beginPath(); c.arc(S(sx * .12), S(-.02), S(.1), 0, 7); c.fill(); c.lineWidth = Math.max(1, sz * .04); c.stroke();
+      c.fillStyle = '#111'; c.beginPath(); c.arc(S(sx * .12 + .02), S(face ? -.02 : 0), S(face ? .035 : .05), 0, 7); c.fill();
+      c.fillStyle = '#fff'; c.beginPath(); c.arc(S(sx * .12 + .035), S(-.04), S(.018), 0, 7); c.fill(); }
+    c.lineWidth = Math.max(1, sz * .05); c.strokeStyle = '#3a200c';
+    if (face) { c.fillStyle = '#3a200c'; c.beginPath(); c.ellipse(0, S(.15), S(.05), S(.06), 0, 0, 7); c.fill(); }
+    else { c.beginPath(); c.arc(0, S(.1), S(.09), .25, Math.PI - .25); c.stroke(); c.fillStyle = '#ff8a80'; for (const sx of [-1, 1]) { c.globalAlpha = .6; c.beginPath(); c.ellipse(S(sx * .25), S(.08), S(.05), S(.03), 0, 0, 7); c.fill(); } c.globalAlpha = 1; }
+  });
+}
+// 파리 한 마리 (날개 파닥)
+function drawFly(x, y, sz, now, seed) {
+  const fl = Math.sin(now * 60 + seed * 7) > 0;
+  ctx.fillStyle = 'rgba(225,245,255,.85)'; ctx.strokeStyle = 'rgba(40,40,40,.6)'; ctx.lineWidth = 1;
+  for (const sx of [-1, 1]) { ctx.beginPath(); ctx.ellipse(x + sx * sz * .45, y - sz * (fl ? .55 : .35), sz * .45, sz * (fl ? .28 : .2), sx * (fl ? .8 : .3), 0, 7); ctx.fill(); ctx.stroke(); }
+  ctx.fillStyle = '#212121'; ctx.beginPath(); ctx.ellipse(x, y, sz * .45, sz * .32, 0, 0, 7); ctx.fill();
+  ctx.fillStyle = '#e53935'; ctx.beginPath(); ctx.arc(x - sz * .35, y - sz * .08, sz * .17, 0, 7); ctx.fill();
+}
+// 냄새 (초록 꼬불 선)
+function stink(x, y, h, now, seed, a) {
+  ctx.strokeStyle = `rgba(139,195,74,${a})`; ctx.lineWidth = Math.max(1.5, ts * .045); ctx.lineCap = 'round';
+  for (let i = 0; i < 2; i++) {
+    const q = (now * .7 + i * .5 + seed * .13) % 1, bx = x + (i ? .5 : -.5) * ts * .35, by = y - q * h;
+    ctx.globalAlpha = Math.sin(q * Math.PI); ctx.beginPath();
+    for (let j = 0; j <= 6; j++) { const yy = by - j * ts * .05; ctx.lineTo(bx + Math.sin(j * 1.2 + now * 4 + i) * ts * .05, yy); }
+    ctx.stroke();
+  }
+  ctx.globalAlpha = 1; ctx.lineCap = 'butt';
+}
+function toiletLive(t, x, y, s, P, now) {
+  // 쏜 직후엔 똥이 쏙 들어갔다가 다시 차오름
+  const fill = 1 - Math.min(1, Math.max(0, t.cd) * TOWER.toilet.rate), bob = Math.sin(now * 5 + t.id) * s * .02;
+  const sz = s * .52, sp = pooSprite(sz, 0), w = sp.width / dpr, h = sp.height / dpr;
+  ctx.drawImage(sp, x - w / 2, y - s * .3 - h * .58 - s * (.0 + .15 * fill) + bob, w, h);
+  stink(x, y - s * .5, s * .7, now, t.id, .8);
+  for (let i = 0; i < 3; i++) { const a = now * (2.2 + i * .4) + i * 2.1 + t.id; drawFly(x + Math.cos(a) * s * (.42 + i * .05), y - s * (.62 + i * .1) + Math.sin(a * 1.7) * s * .12, s * .07, now, i + t.id); }
+}
 // ln: 그 탑의 선·외곽선 색 (검정 대신 탑 색에 맞춘 진한 색), top: 탑 키(칸) — 모두 1.3칸 이하
 const TW = {
   arrow:  { ln: '#3a1f0b', base: '#c62828', acc: ['#29b6f6', '#ba68c8', '#ff7043'], back: arrowBack,  front: arrowFront,  live: arrowLive,  top: 1.0,  badge: -.66 },
@@ -1355,6 +1445,7 @@ const TW = {
   quake:  { ln: '#3b1a0a', base: '#ffab40', acc: ['#bcaaa4', '#80deea', '#ff3d00'], back: quakeBack, front: null,        live: quakeLive,  top: 1.05, badge: -.45 },
   mine:   { ln: '#3a2608', base: '#ffca28', acc: ['#ffb300', '#00e676', '#8d6e63'], back: mineBack,  front: mineFront,   live: mineLive,   top: .85,  badge: -.45 },
   flag:   { ln: '#3d0b14', base: '#e53935', acc: ['#d32f2f', '#1e88e5', '#8e24aa'], back: flagBack,  front: null,        live: flagLive,   top: .97,  badge: -.5 },
+  toilet: { ln: '#3a2a12', base: '#ffca28', acc: ['#ffca28', '#ffca28', '#ffca28'], back: toiletBack, front: toiletFront, live: toiletLive, top: 1.15, badge: -.55 },
 };
 function towerParts(type, lv, evo, et) {
   const T = TW[type], s = ts, w = s * 1.3, h = s * 1.75, oc = s * 1.2;
@@ -1386,7 +1477,7 @@ function drawFancyTower(t, now) {
   T.live(t, x, y, s, P, now);
   if (P.front) ctx.drawImage(P.front, dx, dy, P.w, P.h);
   if (myth) mythAura(t, x, y, now, true);
-  const evo = t.evo >= 0, n = evo ? 0 : t.lv;
+  const evo = t.evo >= 0, n = evo || t.et >= 4 ? 0 : t.lv;
   for (let i = 0; i < n; i++) { ctx.fillStyle = '#ffeb3b'; ctx.strokeStyle = '#5d4037'; ctx.lineWidth = 1; ctx.beginPath(); ctx.arc(x + (i - (n - 1) / 2) * s * .2, y + s * .27, s * .07, 0, 7); ctx.fill(); ctx.stroke(); }
   if (evo) drawSprite(myth ? '🌟' : t.et >= 2 ? '👑' : '⭐', x - s * .36, y + s * T.badge, s * (myth ? .32 : .26));
   if (t.chip) chipBadge(t, x + s * .34, y + s * .2);
@@ -1396,9 +1487,11 @@ function drawFancyTower(t, now) {
   }
 }
 // 신화 탑: 발밑에서 무지개 빛이 돌고 위로 빛 알갱이가 올라감
+const RAINBOW0 = ['#ff5252', '#ffab40', '#ffee58', '#69f0ae', '#40c4ff', '#b388ff'];
 const RAINBOW = ['#ff5252', '#ffab40', '#ffee58', '#69f0ae', '#40c4ff', '#b388ff'];
+const GOLDPOO = ['#ffd54f', '#8d5a2b', '#fff3c4', '#b27c46', '#ffca28', '#6b3f1d'];   // 태초 변기탑: 금색 + 똥색
 function mythAura(t, x, y, now, front) {
-  const s = ts, a = now * 1.6 + t.id;
+  const s = ts, a = now * 1.6 + t.id, RAINBOW = t.et >= 4 ? GOLDPOO : RAINBOW0;
   if (!front) {
     glow(x, y - s * .1, Math.round(s * 1.05), 'rgba(255,255,255,.5)', 'rgba(255,255,255,0)');
     ctx.lineWidth = Math.max(3, s * .1);
@@ -1488,7 +1581,7 @@ function glow(x, y, R, col, end) {
   });
   ctx.drawImage(s, x - R, y - R, R * 2, R * 2);
 }
-function towerIcon(t) { return t.et >= 3 ? L.MYTH[t.type].icon : t.et >= 2 ? EVO[t.type][t.evo].t2.icon : t.evo >= 0 ? EVO[t.type][t.evo].icon : TOWER[t.type].icon; }
+function towerIcon(t) { return t.et >= 4 || t.type === 'toilet' ? '🚽' : t.et >= 3 ? L.MYTH[t.type].icon : t.et >= 2 ? EVO[t.type][t.evo].t2.icon : t.evo >= 0 ? EVO[t.type][t.evo].icon : TOWER[t.type].icon; }
 
 function drawTower(t, now) {
   if (TW[t.type]) return drawFancyTower(t, now);
@@ -1593,6 +1686,14 @@ function drawProj(p, now) {
     const arc = Math.sin(Math.min(1, done / tot) * Math.PI) * ts * Math.min(1.2, tot * .35);
     ctx.fillStyle = 'rgba(0,0,0,.3)'; ctx.beginPath(); ctx.ellipse(x, y, ts * .12, ts * .06, 0, 0, 7); ctx.fill();
     ctx.fillStyle = p.evo === 0 ? '#bf360c' : '#212121'; ctx.beginPath(); ctx.arc(x, y - arc, ts * .13, 0, 7); ctx.fill();
+  } else if (p.kind === 'poop') {
+    // 똥 폭탄: 높이 포물선, 빙글빙글, 파리 둘이 따라감
+    const tot = Math.hypot(p.tx - p.sx, p.ty - p.sy) + .001, q = Math.min(1, Math.hypot(p.x - p.sx, p.y - p.sy) / tot);
+    const arc = Math.sin(q * Math.PI) * ts * Math.min(1.8, tot * .45), sz = ts * .34;
+    ctx.fillStyle = 'rgba(0,0,0,.3)'; ctx.beginPath(); ctx.ellipse(x, y, ts * .16, ts * .07, 0, 0, 7); ctx.fill();
+    const sp = pooSprite(sz, 1), w = sp.width / dpr;
+    ctx.save(); ctx.translate(x, y - arc); ctx.rotate(Math.sin(now * 9 + p.sx) * .5); ctx.drawImage(sp, -w / 2, -w * .58, w, w); ctx.restore();
+    for (let i = 0; i < 2; i++) { const a = now * 11 + i * 3.1; drawFly(x + Math.cos(a) * ts * .26, y - arc - ts * .1 + Math.sin(a) * ts * .14, ts * .065, now, i); }
   } else if (p.kind === 'bolt') {
     const r = ts * (p.evo === 1 ? .2 : .14);
     const gr = ctx.createRadialGradient(x, y, 1, x, y, r * 2);
@@ -1610,6 +1711,31 @@ function drawProj(p, now) {
   }
 }
 
+// 똥 웅덩이: 울퉁불퉁 갈색 웅덩이 + 보글보글 + 냄새 + 파리 셋 (몹 아래에 그림)
+function pooBlob(r, seed) {
+  const R = Math.round(r * ts), w = R * 2 + 4;
+  return cached(`pooz|${R}|${seed % 6}`, w, w, c => {
+    c.translate(w / 2, w / 2);
+    const path = (k) => { c.beginPath(); for (let i = 0; i <= 14; i++) { const a = i / 14 * Math.PI * 2, rr2 = R * k * (.82 + hash(seed % 6, i % 14) * .22); c.lineTo(Math.cos(a) * rr2, Math.sin(a) * rr2 * .62); } c.closePath(); };
+    path(1); c.fillStyle = 'rgba(80,46,18,.78)'; c.fill(); c.strokeStyle = 'rgba(40,22,8,.8)'; c.lineWidth = Math.max(1.5, ts * .04); c.stroke();
+    path(.68); c.fillStyle = 'rgba(141,90,43,.85)'; c.fill();
+    c.fillStyle = 'rgba(205,160,100,.6)'; c.beginPath(); c.ellipse(-R * .25, -R * .12, R * .18, R * .06, -.2, 0, 7); c.fill();
+  });
+}
+function drawPoos(dt, now) {
+  for (const z of poos) {
+    z.t += dt; if (!onView(z.x, z.y, 2)) continue;
+    const left = z.d - z.t, a = Math.min(1, z.t / .15, Math.max(0, left) / .6), sc = Math.min(1, .4 + z.t / .15 * .6);
+    const sp = pooBlob(z.r, z.seed), w = sp.width / dpr * sc, x = X(z.x), y = Y(z.y);
+    ctx.globalAlpha = a; ctx.drawImage(sp, x - w / 2, y - w / 2, w, w);
+    for (let i = 0; i < 3; i++) { const q = (now * 1.3 + i * .37 + z.seed * .1) % 1; ctx.globalAlpha = a * (1 - q); ctx.strokeStyle = '#c8a070'; ctx.lineWidth = 1.5;
+      ctx.beginPath(); ctx.arc(x + (hash(z.seed, i) - .5) * z.r * ts, y + (hash(i, z.seed) - .5) * z.r * ts * .5, ts * .05 * (.4 + q), 0, 7); ctx.stroke(); }
+    ctx.globalAlpha = 1;
+    if (a > .3) { stink(x, y - ts * .1, ts * .6, now, z.seed, .7 * a);
+      for (let i = 0; i < 3; i++) { const an = now * (3 + i * .5) + i * 2.1 + z.seed; drawFly(x + Math.cos(an) * z.r * ts * .7, y - ts * .25 + Math.sin(an * 1.3) * z.r * ts * .35, ts * .065, now, i + z.seed); } }
+  }
+  poos = poos.filter(z => z.t < z.d);
+}
 function addFx(o) { if (fx.length >= MAX_FX) fx.shift(); o.t = 0; fx.push(o); }
 function addText(x, y, s, col, size) { if (texts.length >= MAX_TXT) texts.shift(); texts.push({ x, y, s, col, size: size || 1, t: 0 }); }
 
@@ -1704,6 +1830,27 @@ function drawFx(dt) {
       const q = Math.min(1, p * 1.4), x = X(f.qx + (f.x - f.qx) * q), y = Y(f.qy + (f.y - f.qy) * q) - Math.sin(q * Math.PI) * ts * .8;
       ctx.globalAlpha = 1 - p * .5; glow(x, y, Math.round(ts * .6), 'rgba(255,255,255,.95)', 'rgba(255,214,64,0)');
       ctx.fillStyle = RAINBOW[((f.t * 20) | 0) % 6]; ctx.beginPath(); ctx.arc(x, y, ts * .16, 0, 7); ctx.fill();
+    } else if (f.k === 'splat') {
+      // 똥 폭탄 터짐: 갈색 덩어리가 사방으로 튐
+      const cx = X(f.x), cy = Y(f.y), R = f.r * ts;
+      ctx.globalAlpha = 1 - p; ctx.fillStyle = POO.m;
+      ctx.beginPath(); ctx.ellipse(cx, cy, R * (.35 + p * .5), R * (.22 + p * .3), 0, 0, 7); ctx.fill();
+      for (let i = 0; i < 8; i++) { const a = i * .785 + hash(f.seed, i) * .5, d = R * (.2 + p * .85), hh = Math.sin(p * Math.PI) * ts * .5 * hash(i, f.seed);
+        ctx.fillStyle = i % 2 ? POO.d : POO.l; ctx.beginPath(); ctx.arc(cx + Math.cos(a) * d, cy + Math.sin(a) * d * .6 - hh, ts * .07 * (1 - p * .4), 0, 7); ctx.fill(); }
+    } else if (f.k === 'swirl') {
+      // 물 내리기: 파란 소용돌이
+      const cx = X(f.x), cy = Y(f.y) - ts * .2;
+      ctx.globalAlpha = (1 - p) * .9; ctx.lineWidth = Math.max(2, ts * .08); ctx.lineCap = 'round';
+      for (let i = 0; i < 3; i++) { ctx.strokeStyle = i === 1 ? '#e0f7fa' : '#4fc3f7'; const a = f.t * 12 + i * 2.1, R = ts * (1.1 - p * .8) * (.5 + i * .25);
+        ctx.beginPath(); ctx.ellipse(cx, cy, R, R * .55, 0, a, a + 2.4); ctx.stroke(); }
+      ctx.lineCap = 'butt';
+    } else if (f.k === 'flies') {
+      // 파리 대폭주: 파리 떼가 탑에서 적들에게 날아감
+      const q = Math.min(1, p * 1.6);
+      ctx.globalAlpha = p > .8 ? (1 - p) * 5 : 1;
+      f.pts.forEach((pt, i) => { for (let j = 0; j < 2; j++) {
+        const k = i * 2 + j, w = Math.sin(f.t * 20 + k) * .25, mx = f.x + (pt.x - f.x) * q + w * hash(k, f.seed), my = f.y + (pt.y - f.y) * q - Math.sin(q * Math.PI) * .8 + w * hash(f.seed, k);
+        drawFly(X(mx), Y(my), ts * .08, f.t + k, k); } });
     } else if (f.k === 'puff') {
       ctx.globalAlpha = (1 - p) * .7; ctx.fillStyle = f.col || '#d7ccc8';
       for (let i = 0; i < 5; i++) { const a = i * 1.26 + f.seed; ctx.beginPath(); ctx.arc(X(f.x) + Math.cos(a) * ts * .45 * p, Y(f.y) + Math.sin(a) * ts * .3 * p, ts * .14 * (1 - p * .5), 0, 7); ctx.fill(); }
@@ -1771,6 +1918,7 @@ function render(dt, now) {
       ctx.fillStyle = '#fff'; ctx.fillText('한 번 더 누르면 건설', X(gt.c + .5), Y(gt.r) - 3);
     }
   }
+  if (poos.length) drawPoos(dt, now);
   const es = (big ? g.enemies.filter(e => onView(e.x, e.y, 1.5)) : g.enemies.slice()).sort((a, b) => a.y - b.y);
   for (const e of es) drawEnemy(e, now);
   for (const p of g.projs) if (onView(p.x, p.y, 1)) drawProj(p, now);
@@ -1801,6 +1949,7 @@ function handleEvents() {
       case 'shot': sfx(e.kind); break;
       case 'boom':
         if (e.kind === 'gust') addFx({ k: 'wind', x: e.x, y: e.y, r: e.r, max: .4, seed: Math.random() * 6 });
+        else if (e.kind === 'poop') { addFx({ k: 'splat', x: e.x, y: e.y, r: e.r, max: .45, seed: (Math.random() * 50) | 0 }); sfx('squish'); }
         else { addFx({ k: 'boom', x: e.x, y: e.y, r: e.r, max: .35, col: e.kind === 'blob' ? '#9ccc65' : '#ff9800' }); sfx(e.kind === 'blob' ? 'splat' : 'boom'); }
         break;
       case 'pulse': addFx({ k: 'pulse', x: e.x, y: e.y, r: e.r, max: .45, ice: e.ice }); sfx('pulse'); break;
@@ -1812,7 +1961,13 @@ function handleEvents() {
       case 'place': addFx({ k: 'puff', x: e.t.x, y: e.t.y, max: .45, seed: 1 }); sfx('build'); break;
       case 'work': sfx('build'); break;
       case 'done':
-        if (e.my) {   // 신화 탑 완성 (친구 화면은 탑 정보가 조금 늦게 와도 맞게)
+        if (e.pr) {   // 태초 변기탑 완성
+          for (let i = 0; i < 3; i++) addFx({ k: 'ring', x: e.t.x, y: e.t.y, max: .6 + i * .3, col: GOLDPOO[i * 2] });
+          addFx({ k: 'swirl', x: e.t.x, y: e.t.y, max: 1.2 }); addFx({ k: 'splat', x: e.t.x, y: e.t.y, r: 1.4, max: .6, seed: 3 });
+          addText(e.t.x, e.t.y - .4, `🚽 ${L.PRIME.name}!`, mineEv({ o: e.t.owner }) ? '#ffe082' : OWN_COL[e.t.owner], 1.5);
+          if (e.t.owner === me || !g.mp) banner(`🚽 ${L.PRIME.name} 탄생!`, `똥 폭탄 + 똥 웅덩이 + 파리 떼 · ${L.PRIME.sk}`, false, 2.8);
+          shakeT = Math.max(shakeT, .4); sfx('flush'); sfx('myth');
+        } else if (e.my) {   // 신화 탑 완성 (친구 화면은 탑 정보가 조금 늦게 와도 맞게)
           for (let i = 0; i < 3; i++) addFx({ k: 'ring', x: e.t.x, y: e.t.y, max: .6 + i * .3, col: RAINBOW[i * 2] });
           addFx({ k: 'pillar', x: e.t.x, y: e.t.y, max: 1 });
           addText(e.t.x, e.t.y - .4, `🌟 ${L.MYTH[e.t.type].name}!`, mineEv({ o: e.t.owner }) ? '#fff59d' : OWN_COL[e.t.owner], 1.4);
@@ -1826,6 +1981,12 @@ function handleEvents() {
         addText(e.x, e.y - .4, '🌟 신화 합체!', mineEv(e) ? '#fff59d' : OWN_COL[e.o], 1.3);
         sfx('myth'); cmdSig = ''; popSig = ''; break; }
       case 'mys': mythFx(e); break;
+      case 'poo': if (poos.length >= 16) poos.shift(); poos.push({ x: e.x, y: e.y, r: e.r, d: e.d, t: 0, seed: (Math.random() * 50) | 0 }); break;
+      case 'prime': {   // 태초 합체 시작: 신화 탑 둘이 빛이 되어 합쳐지고 물 내리는 소리
+        addFx({ k: 'merge', x: e.x, y: e.y, qx: e.qx, qy: e.qy, max: .8 });
+        addFx({ k: 'swirl', x: e.x, y: e.y, max: 1.2 });
+        addText(e.x, e.y - .4, '🚽 태초 합체!', mineEv(e) ? '#ffe082' : OWN_COL[e.o], 1.4);
+        shakeT = Math.max(shakeT, .3); sfx('flush'); cmdSig = ''; popSig = ''; break; }
       case 'sold': addText(e.x, e.y, '+' + e.gold + 'G', gCol(e), gSz(e)); addFx({ k: 'puff', x: e.x, y: e.y, max: .45, seed: 2 }); sfx('coin'); break;
       case 'global': if (mineEv(e)) sfx('done'); break;
       case 'leak': flashT = .35; shakeT = Math.max(shakeT, e.boss ? .45 : .15); $('sLives').classList.remove('bump'); void $('sLives').offsetWidth; $('sLives').classList.add('bump'); sfx('leak'); break;
@@ -1894,6 +2055,7 @@ function mythFx(e) {
   else if (e.k === 'lightning') { if (room) for (const p of pts.slice(0, 6)) addFx({ k: 'strike', x: p.x, y: p.y, r: .5, max: .25, seed: (Math.random() * 50) | 0 }); }
   else if (e.k === 'wind') addFx({ k: 'wind', x: e.x, y: e.y, r: e.r, max: .6, seed: Math.random() * 6 });
   else if (e.k === 'quake') { addFx({ k: 'quake', x: e.x, y: e.y, r: e.r, max: .6, seed: Math.random() * 6 }); shakeT = Math.max(shakeT, .2); }
+  else if (e.k === 'toilet') { addFx({ k: 'flies', x: e.x, y: e.y - .5, pts: pts.slice(0, room ? 10 : 4), max: .7, seed: (Math.random() * 50) | 0 }); sfx('buzz'); return; }
   sfx('mys'); sfx(MYS_SFX[e.k]);
 }
 // 협동에서 내 골드는 노랑, 친구 골드는 친구 색으로 작게
@@ -2034,13 +2196,16 @@ function renderPop() {
     if (popEl.classList.contains('show')) { popEl.classList.remove('show'); popSig = ''; popPos = ''; }
     return;
   }
-  const t = sel, T = TOWER[t.type], s = g.stats(t), busy = t.state !== 'ready', EV = EVO[t.type];
-  const E0 = t.evo >= 0 ? EV[t.evo] : null, E1 = E0 && t.et >= 2 ? E0.t2 : E0, MY = L.MYTH[t.type];
+  const t = sel, T = TOWER[t.type], s = g.stats(t), busy = t.state !== 'ready', prime = t.type === 'toilet', EV = EVO[t.type] || [];
+  const E0 = t.evo >= 0 && EV[t.evo] ? EV[t.evo] : null, E1 = E0 && t.et >= 2 ? E0.t2 : E0, MY = prime ? L.PRIME : L.MYTH[t.type];
   // 큰 버튼 (강화 / 진화 / 5단계)
   let main, mainDis = false, mainCls = '';
   const other = t.owner !== me;
   const mate = g.mp && t.et === 2 && !other ? g.mythMate(t) : null;
+  const pmate = g.mp && t.et === 3 && !prime && !other ? g.primeMate(t) : null;
   if (other) { main = `🤝 ${OWN_NAME[t.owner]} 탑`; mainDis = true; }
+  else if (prime) { main = '🚽 태초 탑'; mainDis = true; mainCls = 'myth'; }
+  else if (pmate) { main = `🚽 태초 합체 <b>${g.primeCost()}G</b>`; mainDis = !g.canPrime(t); mainCls = 'myth'; }
   else if (t.et >= 3) { main = '🌟 신화 탑'; mainDis = true; mainCls = 'myth'; }
   else if (mate) { main = `🌟 신화 합체 <b>${g.mythCost(t)}G</b>`; mainDis = !g.canMyth(t); mainCls = 'myth'; }
   else if (t.et >= 2) { main = '👑 최종 단계'; mainDis = true; }
@@ -2064,7 +2229,9 @@ function renderPop() {
   let desc;
   if (popMsgT > 0 && popMsg) desc = `<span class="warn">${popMsg}</span>`;
   else if (evoPick >= 0 && t.evo < 0) desc = `<b>${EV[evoPick].name}</b>: ${EV[evoPick].desc} → 5단계 ${EV[evoPick].t2.name}: ${EV[evoPick].t2.desc}`;
-  else if (busy) desc = t.pend && t.pend.et === 3 ? `🌟 신화 합체 중! 공사 중엔 ${busyTxt(t)}` : `공사 중엔 ${busyTxt(t)}`;
+  else if (busy) desc = t.pend && t.pend.et === 4 ? `🚽 태초 합체 중! 물 내리는 중이라 공격 못 해요` : t.pend && t.pend.et === 3 ? `🌟 신화 합체 중! 공사 중엔 ${busyTxt(t)}` : `공사 중엔 ${busyTxt(t)}`;
+  else if (prime) desc = `💩 똥 폭탄이 터지면 <b>똥 웅덩이</b>(느리게 + 계속 피해)가 남고 파리 떼가 물어요 · <b>${MY.sk}</b>: ${MY.desc}`;
+  else if (pmate) desc = `옆 신화 탑과 합쳐 <b>🚽 ${L.PRIME.name}</b>으로! (1개까지)`;
   else if (t.et >= 3) desc = `<b>${MY.sk}</b>: ${MY.desc} · 힘 2.5배`;
   else if (mate) desc = `옆의 ${E1.short} 탑과 합쳐 <b>${MY.name}</b>으로! ${MY.sk}: ${MY.desc}`;
   else desc = E1 ? E1.desc : T.desc;
@@ -2086,10 +2253,10 @@ function renderPop() {
   const ks = keyStat(t.type, s);
   const chipTxt = t.chip ? ` <span style="color:${chipCol(t.chip.gr)}">${chipName(t.chip)}</span>` : '';
   const buff = s.buff ? ` <span class="up">🚩+${Math.round(s.buff.bd * 100)}%</span>` : '';
-  const html = `<div class="ph"><span class="pic">${towerIcon(t)}</span><span class="pn"><b>${t.et >= 3 ? MY.name : E1 ? E1.name : T.name}</b> <em>${t.et >= 3 ? '신화' : stageOf(t) + '단계'}</em>${g.mp ? ` <em style="color:${OWN_COL[t.owner]}">${other ? OWN_NAME[t.owner] + ' 탑' : '내 탑'}</em>` : ''}<br><span class="ps">${ks[0]} <b>${ks[1]}</b>${buff}${chipTxt} · ${T.noAtk ? (T.mine ? `번 골드 ${Math.round(t.earned)}G` : `범위 ${s.range.toFixed(1)}`) : `사거리 ${s.range.toFixed(1)} · 처치 ${t.kills}`}</span></span><button class="px" data-a="x">✕</button></div>
+  const html = `<div class="ph"><span class="pic">${towerIcon(t)}</span><span class="pn"><b>${t.et >= 3 || prime ? MY.name : E1 ? E1.name : T.name}</b> <em>${prime ? '태초' : t.et >= 3 ? '신화' : stageOf(t) + '단계'}</em>${g.mp ? ` <em style="color:${OWN_COL[t.owner]}">${other ? OWN_NAME[t.owner] + ' 탑' : '내 탑'}</em>` : ''}<br><span class="ps">${ks[0]} <b>${ks[1]}</b>${buff}${chipTxt} · ${T.noAtk ? (T.mine ? `번 골드 ${Math.round(t.earned)}G` : `범위 ${s.range.toFixed(1)}`) : `사거리 ${s.range.toFixed(1)} · 처치 ${t.kills}`}</span></span><button class="px" data-a="x">✕</button></div>
 <div class="pbar${busy ? '' : ' hide'}"><div class="pf ${t.state === 'build' ? 'bd' : 'ug'}"></div><span class="pt"></span></div>
-<div class="tree"><div class="lvrow">${lvChip(1)}<span class="sep">›</span>${lvChip(2)}<span class="sep">›</span>${lvChip(3)}<span class="sep">› 진화 ▼</span>${g.mp && t.et >= 2 ? `<span class="lv my${t.et >= 3 ? ' done' : ''}">🌟신화</span>` : ''}</div><div class="brs">${brs}</div></div>
-<div class="pd">${desc}</div>${awRow(t)}${mythRow(t, mate, other)}
+${prime ? `<div class="tree"><div class="mr">🌟 신화 탑 2개 › 🚽 태초 변기탑 · 1인당 1개</div></div>` : `<div class="tree"><div class="lvrow">${lvChip(1)}<span class="sep">›</span>${lvChip(2)}<span class="sep">›</span>${lvChip(3)}<span class="sep">› 진화 ▼</span>${g.mp && t.et >= 2 ? `<span class="lv my${t.et >= 3 ? ' done' : ''}">🌟신화</span>` : ''}</div><div class="brs">${brs}</div></div>`}
+<div class="pd">${desc}</div>${awRow(t)}${mythRow(t, mate, other)}${primeRow(t, pmate, other)}
 <div class="prow"><button class="pm${mainDis ? ' dis' : ''} ${mainCls}" data-a="up">${main}</button>${freeB}${tgt}${sell}</div>
 <div class="pg"><span class="pgl">모든 탑 강화</span>${glob}</div>`;
   if (html !== popSig) { popSig = html; popEl.innerHTML = html; popPos = ''; }
@@ -2105,16 +2272,25 @@ function mythRow(t, mate, other) {
   if (n >= cap) return `<div class="mr warn">🌟 신화 ${n}/${cap} · ${cap < L.MYTH_CFG.max ? `${(Math.floor(g.wave / L.MYTH_CFG.every) + 1) * L.MYTH_CFG.every}웨이브에 1개 더` : '최대예요'}</div>`;
   return '';
 }
+// 태초 합체 안내 줄 (협동, 내 신화 탑): 옆 칸에 신화 탑이 없거나 이미 변기탑이 있을 때
+function primeRow(t, pmate, other) {
+  if (!g.mp || other || t.et !== 3 || t.type === 'toilet' || t.state !== 'ready') return '';
+  const n = g.primeN(me);
+  if (n >= L.PRIME_CFG.max) return `<div class="mr warn">🚽 태초 변기탑은 1개까지 (이미 있어요)</div>`;
+  if (!pmate) return `<div class="mr">🚽 내 신화 탑 2개를 옆 칸(상하좌우)에 붙이면 태초 합체 · 0/1</div>`;
+  return '';
+}
 // 각성 퀘스트 줄 (협동). 숫자·막대는 updatePopBar에서 바꿈 (창을 다시 만들지 않게)
 const fmtN = v => Math.floor(v).toLocaleString('ko-KR');
 function awRow(t) {
-  if (!g.mp || !L.FEAT.awaken || t.state === 'build') return '';
+  if (!g.mp || !L.FEAT.awaken || t.state === 'build' || !L.AWAKEN[t.type]) return '';
   const A = L.AWAKEN[t.type];
   if (t.awk) return `<div class="aw on">✨ 각성 완료! ${A.desc}</div>`;
   return `<div class="aw"><span class="awt">✨ 각성 · ${A.qn} <b></b></span><span class="awb"><i></i></span></div>`;
 }
 function updateAw() {
   const el = popEl.querySelector('.aw:not(.on)'); if (!el || !sel) return;
+  if (!L.AWAKEN[sel.type]) return;
   const A = L.AWAKEN[sel.type], v = Math.min(sel.ap || 0, A.goal), txt = `${fmtN(v)} / ${fmtN(A.goal)}`;
   const b = el.querySelector('b'); if (b.textContent !== txt) b.textContent = txt;
   el.querySelector('i').style.width = (v / A.goal * 100).toFixed(1) + '%';
@@ -2147,8 +2323,14 @@ popEl.addEventListener('click', e => {
   const a = b.dataset.a, t = sel, busy = t.state !== 'ready';
   if (a === 'x') { select(null); return; }
   if (t.owner !== me && (a === 'up' || a === 'tg' || a === 'sell' || /^b\d$/.test(a))) { popWarn(`${OWN_NAME[t.owner]} 탑은 ${OWN_NAME[t.owner]}만 바꿀 수 있어요`); renderPop(); return; }
+  if (t.type === 'toilet' && (a === 'up' || /^b\d$/.test(a))) { popWarn('🚽 태초 변기탑이에요! 가장 높은 단계예요'); renderPop(); return; }
   if (a === 'up') {
-    if (t.et >= 3) popWarn('신화 탑이에요! 더 올릴 수 없어요');
+    if (g.mp && t.et === 3 && g.primeMate(t)) {
+      if (busy) popWarn('공사가 끝나야 해요');
+      else if (g.primeN(me) >= L.PRIME_CFG.max) popWarn('태초 변기탑은 1개까지예요');
+      else if (!doCmd({ a: 'prime', id: t.id })) popWarn('골드가 부족해요');
+    }
+    else if (t.et >= 3) popWarn(g.mp ? '내 신화 탑 2개를 옆 칸에 붙이면 🚽 태초 합체!' : '신화 탑이에요! 더 올릴 수 없어요');
     else if (g.mp && t.et === 2 && g.mythMate(t)) {
       if (busy) popWarn('공사가 끝나야 해요');
       else if (g.mythN(me) >= g.mythCap()) popWarn(`신화 탑은 지금 ${g.mythCap()}개까지 · 10웨이브마다 1개 더`);
@@ -2359,12 +2541,12 @@ const itemKey = it => it.k + (it.k === 'chip' ? it.v : '');
 function renderInv() {
   const inv = (g.mp && my().inv) || [], groups = new Map();
   for (const it of inv) { const k = itemKey(it); const q = groups.get(k); if (q) q.n2++; else groups.set(k, { it, n2: 1 }); }
-  const mk = itemMode ? itemKey(itemMode) : '', mn = g.mythN(me), mc = g.mythCap();
-  const sig = [...groups.keys()].map(k => k + groups.get(k).n2).join(',') + '|' + mk + g.isOver() + mn + '/' + mc;
+  const mk = itemMode ? itemKey(itemMode) : '', mn = g.mythN(me), mc = g.mythCap(), pn = g.primeN(me);
+  const sig = [...groups.keys()].map(k => k + groups.get(k).n2).join(',') + '|' + mk + g.isOver() + mn + '/' + mc + 'p' + pn;
   if (sig === invSig) return;
   invSig = sig;
   if (itemMode && !groups.has(mk)) itemMode = null;
-  invEl.innerHTML = g.isOver() ? '' : `<span class="mc${mn ? ' on' : ''}">🌟 신화 ${mn}/${mc}</span>` + [...groups.entries()].map(([k, q]) => `<button class="${k === mk ? 'on' : ''}" data-k="${k}">${itemName(q.it)}${q.n2 > 1 ? ' ×' + q.n2 : ''}</button>`).join('');
+  invEl.innerHTML = g.isOver() ? '' : `<span class="mc${mn ? ' on' : ''}">🌟 신화 ${mn}/${mc}</span>` + (pn || mn >= 2 ? `<span class="mc${pn ? ' on' : ''}">🚽 ${pn}/1</span>` : '') + [...groups.entries()].map(([k, q]) => `<button class="${k === mk ? 'on' : ''}" data-k="${k}">${itemName(q.it)}${q.n2 > 1 ? ' ×' + q.n2 : ''}</button>`).join('');
 }
 const ITEM_HINT = { free: '무료로 강화할 내 탑을 누르세요', accel: '각성을 앞당길 내 탑을 누르세요', chip: '칩을 끼울 내 탑(공격 탑 3단계 이상)을 누르세요' };
 function startItem(it) {
@@ -2520,6 +2702,7 @@ function applyCmd(c, o) {
     case 'evo': return c.i >= 0 && c.i <= 2 && g.evolve(t, c.i | 0);
     case 'evo2': return g.evolve2(t);
     case 'myth': return !!g.mythMerge && g.mythMerge(t);
+    case 'prime': return !!g.primeMerge && g.primeMerge(t);
     case 'sell': g.sell(t); return true;
     case 'tg': g.cycleTarget(t); return true;
     case 'g': return !!GLOBAL[c.k] && g.buyG(c.k, o);
@@ -2545,6 +2728,7 @@ function checkCmd(c) {
     case 'evo': return g.canEvo(t);
     case 'evo2': return g.canEvo2(t);
     case 'myth': return g.canMyth(t);
+    case 'prime': return g.canPrime(t);
     case 'g': return g.canG(c.k, me);
     case 'sk': return g.canSkill(c.k, me);
     case 'next': return g.canCall();

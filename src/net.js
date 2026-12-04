@@ -6,9 +6,9 @@
 const DB = 'https://assd-35054-default-rtdb.asia-southeast1.firebasedatabase.app';
 const BASE = DB + '/gate/rooms/';
 const L = root.TDLogic;
-const { TYPES, ENEMY, TOWER } = L;
+const { ENEMY, TOWER } = L, TYPES = L.TYPES_ALL;   // 탑 번호: 10종 + 변기탑(태초)
 const EK = Object.keys(ENEMY), PH = ['prep', 'countdown', 'wave', 'break', 'won', 'lost', 'cards'], ST = ['build', 'upgrade', 'ready'];
-const KINDS = ['arrow', 'ball', 'bolt', 'blob', 'gust'], SK = L.SKILLS, CK = L.CARDS;
+const KINDS = ['arrow', 'ball', 'bolt', 'blob', 'gust', 'poop'], SK = L.SKILLS, CK = L.CARDS;
 // 아이템 짧게: f 무료 강화, a 각성 가속, c<칩 번호(종류·등급·옵션)> 칩
 const invEnc = inv => (inv || []).map(it => it.k === 'chip' ? 'c' + it.v : it.k[0]).join(',');
 const invDec = s => s ? s.split(',').map(x => x[0] === 'c' ? { k: 'chip', v: +x.slice(1) } : { k: x === 'f' ? 'free' : 'accel' }) : [];
@@ -126,7 +126,7 @@ async function join(code, cb) {
 
 // ===== 화면 상태 만들기 (방장) =====
 // 효과용 사건: 탑 같은 큰 객체 대신 번호만, 좌표는 소수 둘째 자리까지
-const KEEP = new Set(['kill', 'boom', 'pulse', 'chain', 'strike', 'quake', 'flame', 'mine', 'place', 'work', 'done', 'sold', 'leak', 'boss', 'wave', 'clear', 'bonus', 'firstReady', 'skill', 'shot', 'global', 'hit', 'won', 'lost', 'cards', 'card', 'item', 'rs', 'chip', 'awaken', 'myth', 'mys']);
+const KEEP = new Set(['kill', 'boom', 'pulse', 'chain', 'strike', 'quake', 'flame', 'mine', 'place', 'work', 'done', 'sold', 'leak', 'boss', 'wave', 'clear', 'bonus', 'firstReady', 'skill', 'shot', 'global', 'hit', 'won', 'lost', 'cards', 'card', 'item', 'rs', 'chip', 'awaken', 'myth', 'mys', 'prime', 'poo']);
 function packEvent(e) {
   if (!KEEP.has(e.type)) return null;
   const o = {};
@@ -161,7 +161,7 @@ function makeEnc() {
     for (const e of g.enemies) if (!e.dead) E.push(e.id, EK.indexOf(e.type), Math.round(e.dist * 10), Math.round(Math.max(0, e.hp) / e.max * 100),
       (e.slow > 0 ? 1 : 0) | (e.bt > 0 ? 2 : 0) | (e.iceT > 0 ? 4 : 0) | (e.stun > 0 ? 8 : 0) | (e.hitT > 0 ? 16 : 0), Math.min(e.pn, 9));
     const P = [];
-    for (const p of g.projs) P.push(r1(p.x), r1(p.y), r1(p.tx), r1(p.ty), p.kind === 'ball' ? r1(p.sx) : 0, p.kind === 'ball' ? r1(p.sy) : 0, KINDS.indexOf(p.kind), p.evo, p.crit ? 1 : 0, p.chip == null ? -1 : p.chip);
+    for (const p of g.projs) P.push(r1(p.x), r1(p.y), r1(p.tx), r1(p.ty), p.kind === 'ball' || p.kind === 'poop' ? r1(p.sx) : 0, p.kind === 'ball' || p.kind === 'poop' ? r1(p.sy) : 0, KINDS.indexOf(p.kind), p.evo, p.crit ? 1 : 0, p.chip == null ? -1 : p.chip);
     const h = {
       gid: ex.gid, n: ex.n, w: g.wave, ph: PH.indexOf(g.phase), tm: r1(g.timer), lv: g.lives, k: g.kills, q: g.remaining(), nx: g.nextBonus(),
       pz: ex.paused ? 1 : 0, sp: ex.speed, ga: ex.guestAlive ? 1 : 0, tv,
@@ -228,9 +228,9 @@ function apply(g, s, now) {
   g.enemies = el;
   const PP = s.P || [], pr = [];
   for (let i = 0; i < PP.length; i += 10) {
-    const kind = KINDS[PP[i + 6]], ball = kind === 'ball';
+    const kind = KINDS[PP[i + 6]], ball = kind === 'ball' || kind === 'poop';
     pr.push({ x: PP[i], y: PP[i + 1], tx: PP[i + 2], ty: PP[i + 3], sx: ball ? PP[i + 4] : PP[i], sy: ball ? PP[i + 5] : PP[i + 1], kind, evo: PP[i + 7], crit: !!PP[i + 8], chip: PP[i + 9],
-      spd: (TOWER[{ arrow: 'arrow', ball: 'cannon', bolt: 'magic', blob: 'poison', gust: 'wind' }[kind]] || {}).pspd || 10 });
+      spd: (TOWER[{ arrow: 'arrow', ball: 'cannon', bolt: 'magic', blob: 'poison', gust: 'wind', poop: 'toilet' }[kind]] || {}).pspd || 10 });
   }
   g.projs = pr;
   // 효과 사건
