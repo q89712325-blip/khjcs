@@ -21,6 +21,7 @@ const CFG = {
   endlessGrowth: 1.14,          // 무한 모드 31웨이브부터 웨이브마다 추가 체력 배수
   mpSpd: 1.2,                   // 협동 큰 맵: 길이 길어서 적이 조금 더 빠름
   mpHp: 1.15,                   // 협동: 카드·칩·각성이 있어서 적 체력 조금 더
+  bossPct: .0005,               // 협동 31웨이브부터: 탑이 보스를 때릴 때마다 보스 최대 체력의 0.05% 추가 피해
 };
 
 // ===== 난이도 (적 체력·속도 배율, 맵·타워는 그대로) =====
@@ -171,9 +172,13 @@ const EVO = {
   ],
 };
 
+// 협동은 공격·공속을 100단계까지: 11단계부터 값은 1.03배씩만 오르고 효과는 mpStep씩 (혼자 하기는 10단계 그대로)
+const globMul = (k, lv) => { const G = GLOBAL[k]; return 1 + G.step * Math.min(lv, G.max) + (G.mpStep || 0) * Math.max(0, lv - G.max); };
 const GLOBAL = {
-  atk:  { name:'전체 공격력', short:'공격 강화', icon:'⚔️', step:.1,  base:150, grow:1.5, max:10, desc:'모든 타워 공격력 +10%' },
-  spd:  { name:'전체 공속',   short:'공속 강화', icon:'⏩', step:.07, base:150, grow:1.5, max:10, desc:'모든 타워 공격 속도 +7%' },
+  atk:  { name:'전체 공격력', short:'공격 강화', icon:'⚔️', step:.1,  base:150, grow:1.5, max:10, desc:'모든 타워 공격력 +10%',
+          mpMax:100, mpGrow:1.03, mpStep:.1 },
+  spd:  { name:'전체 공속',   short:'공속 강화', icon:'⏩', step:.07, base:150, grow:1.5, max:10, desc:'모든 타워 공격 속도 +7%',
+          mpMax:100, mpGrow:1.03, mpStep:.01 },
   gold: { name:'처치 골드',   short:'골드 강화', icon:'💰', step:.12, base:100, grow:1.6, max:8,  desc:'적 처치 골드 +12%' },
 };
 const TARGETS = ['선두', '약한 적', '강한 적'];
@@ -352,8 +357,8 @@ function statsOf(type, lv, evo, glob, tier) {
     if (tier >= 3) mythEff(type, s);
   }
   if (glob) {
-    const am = 1 + GLOBAL.atk.step * glob.atk;
-    s.dmg *= am; s.dot *= am; s.rate *= 1 + GLOBAL.spd.step * glob.spd;
+    const am = globMul('atk', glob.atk);
+    s.dmg *= am; s.dot *= am; s.rate *= globMul('spd', glob.spd);
   }
   return s;
 }
@@ -459,8 +464,13 @@ function createGame(seed, diff, opts) {
     ev('sold', { x: t.x, y: t.y, gold: v, o: t.owner }); return v;
   };
   g.cycleTarget = t => { t.tgt = (t.tgt + 1) % 3; };
-  g.gCost = (k, o) => Math.round(GLOBAL[k].base * Math.pow(GLOBAL[k].grow, P(o).glob[k]) / 5) * 5;
-  g.canG = (k, o) => !over() && P(o).glob[k] < GLOBAL[k].max && P(o).gold >= g.gCost(k, o);
+  g.gMax = k => (g.mp && GLOBAL[k].mpMax) || GLOBAL[k].max;
+  g.gCost = (k, o) => {
+    const G = GLOBAL[k], lv = P(o).glob[k];
+    const c = lv < G.max ? G.base * Math.pow(G.grow, lv) : G.base * Math.pow(G.grow, G.max - 1) * Math.pow(G.mpGrow, lv - G.max + 1);
+    return Math.round(c / 5) * 5;
+  };
+  g.canG = (k, o) => !over() && P(o).glob[k] < g.gMax(k) && P(o).gold >= g.gCost(k, o);
   g.buyG = (k, o) => {
     if (!g.canG(k, o)) return false;
     const p = P(o); p.gold -= g.gCost(k, o); p.glob[k]++; dirty(); ev('global', { k, o: o || 0 }); return true;
@@ -530,7 +540,7 @@ function createGame(seed, diff, opts) {
     if (k === 'accel') return own(o, g.accelOk);
     if (k === 'reset') return p.rs < CARD_CFG.maxRs;
     if (k === 'heal') return g.lives < CARD_CFG.healMax;
-    if (k === 'glob') return glKeys.some(q => p.glob[q] < GLOBAL[q].max);
+    if (k === 'glob') return glKeys.some(q => p.glob[q] < g.gMax(q));
     return true;
   }
   function makeCard(k, o) {
@@ -539,7 +549,7 @@ function createGame(seed, diff, opts) {
     if (k === 'heal') { const r = R() < .75 ? 0 : 1; return { k, r, v: r ? 8 : 4 }; }
     if (k === 'chip') { const v = rollChip(), gr = chipUnpack(v).gr; return { k, r: gr >= 4 ? 2 : gr >= 2 ? 1 : 0, v }; }
     if (k === 'extra') return { k, r: 1, v: (R() * SKILLS.length) | 0 };
-    if (k === 'glob') { const ok = glKeys.map((q, i) => i).filter(i => p.glob[glKeys[i]] < GLOBAL[glKeys[i]].max); return { k, r: 1, v: ok[(R() * ok.length) | 0] }; }
+    if (k === 'glob') { const ok = glKeys.map((q, i) => i).filter(i => p.glob[glKeys[i]] < g.gMax(glKeys[i])); return { k, r: 1, v: ok[(R() * ok.length) | 0] }; }
     return { k, r: k === 'chest' ? 2 : k === 'free' ? 0 : 1, v: 0 };
   }
   // 칩 뽑기: 등급은 웨이브별 확률, 신화면 추가 옵션 하나 무작위
@@ -582,7 +592,7 @@ function createGame(seed, diff, opts) {
     else if (c.k === 'heal') g.lives += c.v;
     else if (c.k === 'reset') p.rs = Math.min(CARD_CFG.maxRs, p.rs + 1);
     else if (c.k === 'extra') { const k = SKILLS[c.v]; p.sx[k]++; p.sxw[k] = g.wave + CARD_CFG.extraWaves; }
-    else if (c.k === 'glob') { const k = glKeys[c.v]; if (p.glob[k] < GLOBAL[k].max) { p.glob[k]++; dirty(); } else p.gold += g.gCost(k, o); }
+    else if (c.k === 'glob') { const k = glKeys[c.v]; if (p.glob[k] < g.gMax(k)) { p.glob[k]++; dirty(); } else p.gold += g.gCost(k, o); }
     else if (c.k === 'free') p.inv.push({ k: 'free' });
     else if (c.k === 'accel') p.inv.push({ k: 'accel' });
     else if (c.k === 'chip') p.inv.push({ k: 'chip', v: c.v });
@@ -807,6 +817,7 @@ function createGame(seed, diff, opts) {
     if (!(s && s.pierce)) amt *= 1 - e.armor;
     if (e.boss && s) amt *= s.bossMul;
     if (e.vulnT > 0) amt *= 1 + e.vuln;
+    if (e.boss && src && g.mp && g.wave > 30) amt += e.max * CFG.bossPct;
     e.hp -= amt; e.hitT = .12;
     if (src) { src.dmg += amt; aw(src, 'dmg', amt); }
     if (!(flags & 1)) ev('hit', { x: e.x, y: e.y, v: amt, crit: !!(flags & 2) });

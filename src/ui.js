@@ -2247,7 +2247,7 @@ function renderPop() {
   const sell = `<button class="pb sell${armed ? ' arm' : ''}${other ? ' dis' : ''}" data-a="sell">${armed ? '정말?' : t.state === 'build' ? '취소' : '💲판매'}<i>+${g.sellValue(t)}G</i></button>`;
   // 모든 탑 강화 (공용)
   const glob = ['atk', 'spd', 'gold'].map(k => {
-    const G = GLOBAL[k], max = my().glob[k] >= G.max;
+    const G = GLOBAL[k], max = my().glob[k] >= g.gMax(k);
     return `<button class="gb${g.canG(k, me) ? '' : ' dis'}" data-a="g_${k}">${G.icon}<i>Lv${my().glob[k]}</i><b>${max ? '최대' : g.gCost(k, me) + 'G'}</b></button>`;
   }).join('');
   const ks = keyStat(t.type, s);
@@ -2359,7 +2359,7 @@ popEl.addEventListener('click', e => {
     sellArm = 2;
   } else if (a.startsWith('g_')) {
     const k = a.slice(2);
-    if (!doCmd({ a: 'g', k })) popWarn(my().glob[k] >= GLOBAL[k].max ? '최대 단계예요' : '골드가 부족해요');
+    if (!doCmd({ a: 'g', k })) popWarn(my().glob[k] >= g.gMax(k) ? '최대 단계예요' : '골드가 부족해요');
   }
   popSig = ''; handleEvents(); renderPop();
 });
@@ -2501,7 +2501,7 @@ function cardInfo(c) {
   else if (c.k === 'heal') d = `같이 쓰는 목숨<br><b>+${c.v}</b>`;
   else if (c.k === 'reset') d = `스킬 하나 대기시간<br><b>바로 끝</b><br>(버튼으로 보관)`;
   else if (c.k === 'extra') { const S = SKILL[SKILLS[c.v]]; ic = S.icon; d = `<b>${S.name}</b><br>5웨이브 안에<br>한 번 더 쓰기`; }
-  else if (c.k === 'glob') { const G = GLOBAL[GK[c.v]]; ic = G.icon; d = `<b>${G.short}</b><br>무료 1단계<br>(${G.desc.replace('모든 타워 ', '')})`; }
+  else if (c.k === 'glob') { const G = GLOBAL[GK[c.v]], st = g.mp && G.mpStep && my().glob[GK[c.v]] >= G.max ? G.mpStep : G.step; ic = G.icon; d = `<b>${G.short}</b><br>무료 1단계<br>(${G.desc.replace('모든 타워 ', '').replace(/\+\d+%/, '+' + Math.round(st * 100) + '%')})`; }
   else if (c.k === 'free') d = `내 탑 하나<br><b>공짜로 한 단계</b><br>강화`;
   else if (c.k === 'accel') d = `내 탑 하나<br>각성 진행<br><b>+${Math.round(L.CARD_CFG.accel * 100)}%</b>`;
   else if (c.k === 'chip') { const ch = L.chipUnpack(c.v), H = L.CHIP[L.CHIPS[ch.c]]; ic = H.icon; d = `${H.desc}${ch.x >= 0 ? `<br><b>+${L.CHIP_X[ch.x]}</b>` : `<br>세기 <b>×${L.CHIP_GR[ch.gr].mul}</b>`}`; }
