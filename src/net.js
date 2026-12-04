@@ -9,9 +9,9 @@ const L = root.TDLogic;
 const { TYPES, ENEMY, TOWER } = L;
 const EK = Object.keys(ENEMY), PH = ['prep', 'countdown', 'wave', 'break', 'won', 'lost', 'cards'], ST = ['build', 'upgrade', 'ready'];
 const KINDS = ['arrow', 'ball', 'bolt', 'blob', 'gust'], SK = L.SKILLS, CK = L.CARDS;
-// 아이템 짧게: f 무료 강화, a 각성 가속, c<칩><Lv> 칩
-const invEnc = inv => (inv || []).map(it => it.k === 'chip' ? 'c' + it.c + it.n : it.k[0]).join(',');
-const invDec = s => s ? s.split(',').map(x => x[0] === 'c' ? { k: 'chip', c: +x[1], n: +x[2] } : { k: x === 'f' ? 'free' : 'accel' }) : [];
+// 아이템 짧게: f 무료 강화, a 각성 가속, c<칩 번호(종류·등급·옵션)> 칩
+const invEnc = inv => (inv || []).map(it => it.k === 'chip' ? 'c' + it.v : it.k[0]).join(',');
+const invDec = s => s ? s.split(',').map(x => x[0] === 'c' ? { k: 'chip', v: +x.slice(1) } : { k: x === 'f' ? 'free' : 'accel' }) : [];
 const STALE = 3 * 3600 * 1000;   // 3시간 지난 방은 새 방으로 다시 씀
 const r2 = v => Math.round(v * 100) / 100;
 
@@ -126,7 +126,7 @@ async function join(code, cb) {
 
 // ===== 화면 상태 만들기 (방장) =====
 // 효과용 사건: 탑 같은 큰 객체 대신 번호만, 좌표는 소수 둘째 자리까지
-const KEEP = new Set(['kill', 'boom', 'pulse', 'chain', 'strike', 'quake', 'flame', 'mine', 'place', 'work', 'done', 'sold', 'leak', 'boss', 'wave', 'clear', 'bonus', 'firstReady', 'skill', 'shot', 'global', 'hit', 'won', 'lost', 'cards', 'card', 'item', 'rs', 'chip', 'awaken']);
+const KEEP = new Set(['kill', 'boom', 'pulse', 'chain', 'strike', 'quake', 'flame', 'mine', 'place', 'work', 'done', 'sold', 'leak', 'boss', 'wave', 'clear', 'bonus', 'firstReady', 'skill', 'shot', 'global', 'hit', 'won', 'lost', 'cards', 'card', 'item', 'rs', 'chip', 'awaken', 'myth', 'mys']);
 function packEvent(e) {
   if (!KEEP.has(e.type)) return null;
   const o = {};
@@ -147,7 +147,7 @@ function makeEnc() {
   return function encode(g, ex) {
     const T = g.towers;
     const rows = T.map(t => [t.id, TYPES.indexOf(t.type), t.c, t.r, t.lv, t.evo, t.et, ST.indexOf(t.state), t.btMax, t.tgt, t.owner, t.spent,
-      t.pend ? (t.pend.lv || 0) : -1, t.pend && t.pend.evo != null ? t.pend.evo : -1, t.pend ? (t.pend.et || 0) : 0, t.chip ? t.chip.c * 4 + t.chip.lv : -1, t.awk ? 1 : 0]);
+      t.pend ? (t.pend.lv || 0) : -1, t.pend && t.pend.evo != null ? t.pend.evo : -1, t.pend ? (t.pend.et || 0) : 0, t.chip ? L.chipPack(t.chip.c, t.chip.gr, t.chip.x) : -1, t.awk ? 1 : 0]);
     const ns = JSON.stringify(rows);
     let ts = null;
     if (ns !== sig) { sig = ns; tv++; lastA = []; ts = { gid: ex.gid, v: tv, T: rows.map((r, i) => r.concat(r1(T[i].bt))) }; }
@@ -187,7 +187,7 @@ function applyT(g, ts) {
     if (t.state !== st || t.btMax !== a[8]) t.bt = a[17] || 0;
     t.state = st; t.btMax = a[8]; t.tgt = a[9]; t.owner = a[10]; t.spent = a[11];
     t.pend = a[12] >= 0 || a[13] >= 0 || a[14] ? { lv: a[12] > 0 ? a[12] : undefined, evo: a[13] >= 0 ? a[13] : undefined, et: a[14] || undefined } : null;
-    t._s = null; t.chip = a[15] >= 0 ? { c: a[15] >> 2, lv: a[15] & 3 } : null;
+    t._s = null; t.chip = a[15] >= 0 ? L.chipUnpack(a[15]) : null;
     t.awk = a[16] === 1; if (t.awk) t.ap = L.AWAKEN[t.type].goal;
     list.push(t); g.occ.set(t.r * g.map.COLS + t.c, t);
   }

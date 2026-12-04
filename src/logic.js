@@ -192,13 +192,52 @@ const CHIP = {
   exec:   { name:'처형', icon:'🔪', col:'#ef5350', desc:'체력이 조금 남은 적을 바로 처치' },
 };
 const CHIPS = ['pierce','rico','split','exec'];
-// 칩 숫자 (Lv1·2·3): n 추가로 맞히는 수, f 원래 피해 대비 비율
-const CHIP_N = {
-  pierce: { n: [2, 3, 4], f: [.45, .55, .65], len: 2.5 },        // 길을 따라 앞뒤로 len칸 안의 적
-  rico:   { n: [1, 2, 3], f: [.5, .55, .6], r: 2.2 },
-  split:  { n: [3, 4, 5], f: [.4, .5, .6], r: 1.4 },
-  exec:   { thr: [.12, .18, .25], boss: [.04, .06, .08] },
+// 칩 등급 6단계 (효과 세기 배수 mul, 기본 확률 p%). 신화 칩은 뽑기로만 나오고 추가 옵션 1개
+const CHIP_GR = [
+  { name:'일반', col:'#9e9e9e', mul:1,   p:45 },
+  { name:'고급', col:'#66bb6a', mul:1.3, p:27 },
+  { name:'희귀', col:'#42a5f5', mul:1.7, p:15 },
+  { name:'영웅', col:'#ab47bc', mul:2.2, p:8 },
+  { name:'전설', col:'#ff9800', mul:3,   p:4 },
+  { name:'신화', col:'#ff4081', mul:4,   p:1 },
+];
+const CHIP_X = ['공격력 +20%', '공격 속도 +15%', '사거리 +15%', '10% 확률 2배 피해', '처치 골드 +1'];
+// 칩 숫자: 등급 배수만큼 '추가 피해 총량'이 커짐 (n 추가로 맞히는 수, f 원래 피해 대비 비율)
+const CHIP_R = { pierce: 2.5, rico: 2.2, split: 1.4 };   // 관통: 길 앞뒤 칸 수, 도탄·분열: 반경
+const CHIP_V = {};
+for (const k of CHIPS) CHIP_V[k] = CHIP_GR.map(G => {
+  const m = G.mul;
+  if (k === 'exec') return { thr: Math.min(.4, .12 * m), boss: Math.min(.15, .04 * m) };
+  const [n0, f0] = { pierce: [2, .45], rico: [1, .5], split: [3, .4] }[k], n = Math.round(n0 + m - 1);
+  return { n, f: n0 * f0 * m / n };
+});
+// 칩 하나를 숫자 하나로: 종류·등급·신화 옵션 (카드·아이템·전송에 씀)
+const chipPack = (c, gr, x) => c * 64 + gr * 8 + (x + 1);
+const chipUnpack = v => ({ c: (v / 64) | 0, gr: ((v / 8) | 0) % 8, x: (v % 8) - 1 });
+// 웨이브가 높을수록 신화 칩 확률↑ (5웨이브 1% → 최대 8%, 늘어난 만큼 일반에서 뺌)
+const chipOdds = w => { const my = Math.min(8, 1 + Math.max(0, w - 5) * .08); return CHIP_GR.map((G, i) => i === 5 ? my : i === 0 ? G.p - (my - 1) : G.p); };
+
+// ===== 신화 탑 (협동 무한만): 같은 종류 내 5단계 탑 2개가 옆 칸(상하좌우)에 붙어 있으면 합체 =====
+// cost 탑 가격 배수, time 공사(초), every 몇 웨이브마다 1개 더, max 최대 개수, mul 공격력 배수, cd 고유 능력 간격(초)
+const MYTH_CFG = { cost: 2.5, time: 10, every: 10, max: 10, mul: 2.5, range: .5, cd: 6 };
+const MYTH = {
+  arrow:     { name:'무지개 궁수탑', icon:'🌈', sk:'화살비',   desc:'6초마다 사거리 안 적 8마리에게 화살비' },
+  cannon:    { name:'천벌 포대',     icon:'🚀', sk:'융단 폭격', desc:'6초마다 큰 폭발 3번 (피해 2배)' },
+  frost:     { name:'절대영도탑',   icon:'☃️', sk:'절대영도', desc:'6초마다 사거리 안 모두 1.5초 얼림' },
+  magic:     { name:'은하 마법탑',   icon:'🌌', sk:'별의 낙하', desc:'6초마다 가장 단단한 적에게 6배 피해' },
+  poison:    { name:'독전갈 제왕탑', icon:'🦂', sk:'역병 폭발', desc:'6초마다 사거리 안 모두 독 최대 중첩' },
+  lightning: { name:'뇌신의 탑',     icon:'💫', sk:'천벌',     desc:'6초마다 사거리 안 모두 번개 + 0.5초 기절' },
+  wind:      { name:'바람 신령탑',   icon:'🎐', sk:'태풍',     desc:'6초마다 사거리 안 적을 멀리 날려요 (보스는 느리게)' },
+  quake:     { name:'대지 거신탑',   icon:'🗻', sk:'대붕괴',   desc:'6초마다 넓게 2배 피해 + 1.2초 멈춤' },
+  mine:      { name:'황금 보물고',   icon:'🏦', sk:'황금비',   desc:'웨이브 골드 2.2배 + 주변 처치 골드 +20%' },
+  flag:      { name:'사자왕 깃발',   icon:'🦁', sk:'왕의 군기', desc:'강화량 1.25배 · 공속 +10% · 범위 +1' },
 };
+// 신화 탑 힘: 5단계 하나의 약 2.5배 (금광·깃발은 따로 약하게)
+function mythEff(type, s) {
+  if (type === 'mine') { s.mine *= 2.2; s.bounty += .2; s.range = Math.max(s.range, 2.6); return; }
+  if (type === 'flag') { s.bd *= 1.25; s.bs += .1; s.range += 1; return; }
+  s.dmg *= MYTH_CFG.mul; s.dot *= MYTH_CFG.mul; s.range += MYTH_CFG.range;
+}
 // 아직 안 넣은 기능은 카드에서 빠짐 (단계별로 켬)
 const FEAT = { chip: true, awaken: true };
 // 각성 퀘스트 (협동 무한만): 탑마다 전투 목표(q)를 goal만큼 채우면 자동 각성 (한 번, 팔면 사라짐)
@@ -301,6 +340,7 @@ function statsOf(type, lv, evo, glob, tier) {
     const E = EVO[type][evo];
     applyEvo(s, E);
     if ((tier || 1) >= 2) applyEvo(s, E.t2);
+    if (tier >= 3) mythEff(type, s);
   }
   if (glob) {
     const am = 1 + GLOBAL.atk.step * glob.atk;
@@ -359,7 +399,13 @@ function createGame(seed, diff, opts) {
     return bd || bs || br ? { bd, bs, br } : null;
   }
   // 각성한 탑은 각성 효과를 더함 (혼자 하기는 각성이 없어 그대로)
-  function baseStats(t) { const s = statsOf(t.type, t.lv, t.evo, P(t.owner).glob, t.et); if (t.awk) AWAKEN[t.type].eff(s); return s; }
+  function baseStats(t) {
+    const s = statsOf(t.type, t.lv, t.evo, P(t.owner).glob, t.et); if (t.awk) AWAKEN[t.type].eff(s);
+    // 신화 칩 추가 옵션 (2배 피해·처치 골드는 hurt·kill에서)
+    const x = t.chip ? t.chip.x : -1;
+    if (x === 0) { s.dmg *= 1.2; s.dot *= 1.2; } else if (x === 1) s.rate *= 1.15; else if (x === 2) s.range *= 1.15;
+    return s;
+  }
   g.stats = t => {
     if (t._s) return t._s;
     const s = baseStats(t);
@@ -482,10 +528,17 @@ function createGame(seed, diff, opts) {
     const R = g.crnd, w = g.wave, p = P(o);
     if (k === 'gold') { const r = R() < .65 ? 0 : R() < .77 ? 1 : 2; return { k, r, v: Math.round((40 + 10 * w) * [1, 1.8, 3][r] / 5) * 5 }; }
     if (k === 'heal') { const r = R() < .75 ? 0 : 1; return { k, r, v: r ? 8 : 4 }; }
-    if (k === 'chip') { const r = R() < .8 ? 1 : 2; return { k, r, v: (R() * CHIPS.length) | 0 }; }
+    if (k === 'chip') { const v = rollChip(), gr = chipUnpack(v).gr; return { k, r: gr >= 4 ? 2 : gr >= 2 ? 1 : 0, v }; }
     if (k === 'extra') return { k, r: 1, v: (R() * SKILLS.length) | 0 };
     if (k === 'glob') { const ok = glKeys.map((q, i) => i).filter(i => p.glob[glKeys[i]] < GLOBAL[glKeys[i]].max); return { k, r: 1, v: ok[(R() * ok.length) | 0] }; }
     return { k, r: k === 'chest' ? 2 : k === 'free' ? 0 : 1, v: 0 };
+  }
+  // 칩 뽑기: 등급은 웨이브별 확률, 신화면 추가 옵션 하나 무작위
+  function rollChip() {
+    const R = g.crnd, odds = chipOdds(g.wave), c = (R() * CHIPS.length) | 0;
+    let x = R() * 100, gr = 0;
+    for (; gr < 5; gr++) { x -= odds[gr]; if (x < 0) break; }
+    return chipPack(c, gr, gr === 5 ? (R() * CHIP_X.length) | 0 : -1);
   }
   function dealHand(o) {
     const pool = CARDS.filter(k => cardOk(k, o)), hand = [];
@@ -523,24 +576,24 @@ function createGame(seed, diff, opts) {
     else if (c.k === 'glob') { const k = glKeys[c.v]; if (p.glob[k] < GLOBAL[k].max) { p.glob[k]++; dirty(); } else p.gold += g.gCost(k, o); }
     else if (c.k === 'free') p.inv.push({ k: 'free' });
     else if (c.k === 'accel') p.inv.push({ k: 'accel' });
-    else if (c.k === 'chip') p.inv.push({ k: 'chip', c: c.v, n: c.r === 2 ? 2 : 1 });
+    else if (c.k === 'chip') p.inv.push({ k: 'chip', v: c.v });
     else if (c.k === 'chest') {
       // 보물 상자: 칩을 끼울 탑이 있으면 반반, 없으면 골드 (꽝 없음)
-      if (own(o, g.chipOk) && g.crnd() < .5) { const ci = (g.crnd() * CHIPS.length) | 0; p.inv.push({ k: 'chip', c: ci, n: 1 }); out.chip = ci; }
+      if (own(o, g.chipOk) && g.crnd() < .5) { const v = rollChip(); p.inv.push({ k: 'chip', v }); out.chip = v; }
       else { const v = Math.round((80 + 20 * g.wave) / 5) * 5; p.gold += v; out.gold = v; }
     }
     ev('card', out);
     if (C.pick.every(x => x >= 0)) endCards();
     return true;
   };
-  // 아이템을 내 탑에 쓰기 (무료 강화·각성 가속·칩). i: 진화 갈래
-  g.hasItem = (o, k, c) => g.mp && P(o).inv.findIndex(it => it.k === k && (c == null || it.c === c));
+  // 아이템을 내 탑에 쓰기 (무료 강화·각성 가속·칩). i: 진화 갈래, c: 칩 번호(chipPack)
+  g.hasItem = (o, k, c) => g.mp ? P(o).inv.findIndex(it => it.k === k && (c == null || it.v === c)) : -1;
   g.canItem = (o, k, t, c) => {
     if (!g.mp || !t || t.owner !== o || over()) return false;
     if (g.hasItem(o, k, c) < 0) return false;
     if (k === 'free') return t.state === 'ready' && t.et < 2;
     if (k === 'accel') return g.accelOk(t);
-    if (k === 'chip') return g.chipOk(t) && !(t.chip && t.chip.c === c && t.chip.lv >= 3);
+    if (k === 'chip') return g.chipOk(t) && !!g.chipFit(t, c == null ? P(o).inv[g.hasItem(o, k)].v : c);
     return false;
   };
   g.useItem = (o, k, t, c, i) => {
@@ -555,18 +608,94 @@ function createGame(seed, diff, opts) {
       if (!ok) { p.gold -= cost; return false; }
       t.spent -= cost;   // 공짜로 받은 강화는 판매 값에 안 들어감
     } else if (k === 'accel') { if (!g.accelAdd || !g.accelAdd(t)) return false; }
-    else if (k === 'chip') { if (!g.addChip || !g.addChip(t, c, it.n)) return false; }
+    let up = 0;
+    if (k === 'chip') { up = g.addChip(t, it.v); if (!up) return false; }
     p.inv.splice(ii, 1);
-    ev('item', { k, c, tid: t.id, x: t.x, y: t.y, o });
+    const e = { k, tid: t.id, x: t.x, y: t.y, o };
+    if (k === 'chip') { e.c = chipPack(t.chip.c, t.chip.gr, t.chip.x); if (up === 2) e.up = 1; }
+    ev('item', e);
     return true;
   };
-  // 칩 끼우기: 같은 칩이면 Lv↑(최대 3), 다른 칩이면 바꿔 끼움
-  g.addChip = (t, c, n) => {
-    if (!CHIPS[c]) return false;
-    if (t.chip && t.chip.c === c) { if (t.chip.lv >= 3) return false; t.chip.lv = Math.min(3, t.chip.lv + (n || 1)); }
-    else t.chip = { c, lv: Math.min(3, n || 1) };
+  // 칩 끼운 결과 (못 끼우면 null): 같은 종류·같은 등급이면 한 등급↑(전설까지),
+  // 같은 종류면 더 높은 등급만, 다른 종류면 바꿔 끼움
+  g.chipFit = (t, v) => {
+    const it = chipUnpack(v), C = t.chip;
+    if (!CHIPS[it.c] || it.gr > 5) return null;
+    if (!C || C.c !== it.c) return it;
+    if (it.gr === C.gr) return C.gr < 4 ? { c: C.c, gr: C.gr + 1, x: -1 } : null;
+    return it.gr > C.gr ? it : null;
+  };
+  // 1: 끼움/바꿈, 2: 등급 올림
+  g.addChip = (t, v) => {
+    const f = g.chipFit(t, v); if (!f) return 0;
+    const up = t.chip && t.chip.c === f.c && f.gr === t.chip.gr + 1 && chipUnpack(v).gr === t.chip.gr ? 2 : 1;
+    t.chip = f; dirty(); return up;
+  };
+
+  // ===== 신화 탑 합체 =====
+  const NB = [[0, -1], [0, 1], [-1, 0], [1, 0]];
+  const mythOk = (t, q) => q && q !== t && q.owner === t.owner && q.type === t.type && q.et === 2 && q.state === 'ready';
+  g.mythMate = t => {
+    if (!g.mp || !t || t.et !== 2 || t.state !== 'ready') return null;
+    for (const [dc, dr] of NB) { const q = g.towerAt(t.c + dc, t.r + dr); if (mythOk(t, q)) return q; }
+    return null;
+  };
+  // 지을 수 있는 수: 10웨이브마다 1개 (최대 10), 지금 가진 수(공사 중 포함)로 셈
+  g.mythCap = () => g.mp ? Math.min(MYTH_CFG.max, Math.floor(g.wave / MYTH_CFG.every)) : 0;
+  g.mythN = o => { let n = 0; for (const t of g.towers) if (t.owner === o && (t.et >= 3 || (t.pend && t.pend.et === 3))) n++; return n; };
+  g.mythCost = t => Math.round(TOWER[t.type].cost * MYTH_CFG.cost / 5) * 5;
+  g.canMyth = t => !over() && !!g.mythMate(t) && g.mythN(t.owner) < g.mythCap() && P(t.owner).gold >= g.mythCost(t);
+  g.mythMerge = t => {
+    if (!g.canMyth(t)) return false;
+    const q = g.mythMate(t), c = g.mythCost(t);
+    P(t.owner).gold -= c;
+    // 칩·각성은 좋은 쪽 하나만 남김
+    if (q.chip && (!t.chip || q.chip.gr > t.chip.gr)) t.chip = q.chip;
+    if (q.awk) t.awk = true;
+    t.ap = Math.max(t.ap || 0, q.ap || 0);
+    t.spent += q.spent + c; t.kills += q.kills; t.dmg += q.dmg; t.earned += q.earned;
+    g.towers.splice(g.towers.indexOf(q), 1); g.occ.delete(q.r * COLS + q.c); q.dead = true;
+    t.state = 'upgrade'; t.pend = { et: 3 }; t.bt = 0; t.btMax = MYTH_CFG.time; t.mcd = 1; dirty();
+    ev('myth', { t, x: t.x, y: t.y, qx: q.x, qy: q.y, o: t.owner, k: t.type });
     return true;
   };
+  // 신화 탑 고유 능력 (6초마다, 사거리 안에 적이 있을 때)
+  const byDist = (a, b) => b.dist - a.dist;
+  function mythSkill(t, s) {
+    const L = inRange(t.x, t.y, t.type === 'quake' ? s.range * 1.5 : s.range, tmp);
+    if (!L.length) return false;
+    const k = t.type, d = s.dmg, ex = { k, x: t.x, y: t.y, r: s.range, o: t.owner };
+    if (k === 'arrow') {
+      const T = L.slice().sort(byDist).slice(0, 8);
+      for (const e of T) hurt(e, d, s, t, 1);
+      ex.pts = T.map(e => ({ x: e.x, y: e.y }));
+    } else if (k === 'cannon') {
+      const T = L.slice().sort(byDist).slice(0, 3), R = Math.max(1.2, s.splash);
+      ex.pts = T.map(e => ({ x: e.x, y: e.y })); ex.r = R;
+      for (const p of ex.pts) for (const e of inRange(p.x, p.y, R, tmp2)) hurt(e, d * 2, s, t, 1);
+    } else if (k === 'frost') {
+      for (const e of L) { const q = e.boss ? .7 : 1.5; e.stun = Math.max(e.stun, q); e.iceT = Math.max(e.iceT, q); hurt(e, d, s, t, 1); }
+    } else if (k === 'magic') {
+      let b = L[0]; for (const e of L) if (e.hp > b.hp) b = e;
+      ex.pts = [{ x: b.x, y: b.y }]; hurt(b, d * 6, s, t, 0);
+    } else if (k === 'poison') {
+      for (const e of L) { e.pn = Math.max(e.pn, s.maxStack); e.pd = Math.max(e.pd, s.dot); e.pt = s.dotT; }
+    } else if (k === 'lightning') {
+      ex.pts = L.slice().sort(byDist).slice(0, 8).map(e => ({ x: e.x, y: e.y }));
+      for (const e of L) { e.stun = Math.max(e.stun, e.boss ? .25 : .5); hurt(e, d * 1.5, s, t, 1); }
+    } else if (k === 'wind') {
+      for (const e of L) {
+        if (!e.boss && (e.mk || 0) < 2) { e.dist = Math.max(0, e.dist - 2.5); e.mk = (e.mk || 0) + 1; }
+        else if (e.boss) { e.slow = Math.max(e.slow, .5); e.slowT = Math.max(e.slowT, 1.5); }
+        hurt(e, d, s, t, 1);
+      }
+    } else if (k === 'quake') {
+      ex.r = s.range * 1.5;
+      for (const e of L) { e.stun = Math.max(e.stun, e.boss ? .6 : 1.2); hurt(e, d * 2, s, t, 1); }
+    }
+    ev('mys', ex);
+    return true;
+  }
   // 각성 진행
   const awOn = () => g.mp && FEAT.awaken;
   function aw(t, q, v) {
@@ -611,7 +740,8 @@ function createGame(seed, diff, opts) {
   // o: 스킬을 쓴 플레이어. 마지막으로 때린 플레이어(e.lo)가 독·화상으로 죽어도 골드를 받음
   function hurt(e, amt, s, src, flags, o) {
     if (e.dead) return;
-    if (src) e.lo = src.owner; else if (o != null) e.lo = o;
+    if (src) { e.lo = src.owner; if (src.chip && src.chip.x === 3 && rnd() < .1) { amt *= 2; flags |= 2; } }
+    else if (o != null) e.lo = o;
     if (!(s && s.pierce)) amt *= 1 - e.armor;
     if (e.boss && s) amt *= s.bossMul;
     if (e.vulnT > 0) amt *= 1 + e.vuln;
@@ -632,8 +762,9 @@ function createGame(seed, diff, opts) {
     // 잡은 탑(또는 마지막으로 때린 플레이어)의 주인이 골드를 받고, 현상금 추가분은 광산 주인이 받음
     const o = src ? src.owner : (e.lo || 0), p = P(o);
     const base = e.bounty * (1 + GLOBAL.gold.step * p.glob.gold) * (p.goldT > 0 ? SKILL.gold.mul : 1);
-    const gold = Math.max(1, Math.round(base * (1 + bm)));
-    const mine = Math.max(1, Math.round(base));
+    const kg = src && src.chip && src.chip.x === 4 ? 1 : 0;   // 신화 칩: 처치 골드 +1
+    const gold = Math.max(1, Math.round(base * (1 + bm))) + kg;
+    const mine = Math.max(1, Math.round(base)) + kg;
     if (bt) { const extra = gold - mine; bt.earned += extra; P(bt.owner).mineGold += extra; P(bt.owner).gold += extra; }
     p.gold += bt ? mine : gold; g.kills++; p.kills++; if (src) { src.kills++; aw(src, 'kills', 1); }
     if (bt) aw(bt, 'gold', gold - mine);
@@ -746,40 +877,40 @@ function createGame(seed, diff, opts) {
   const tmp3 = [];
   function chipProc(t, e, amt, hx, hy) {
     const C = t && t.chip; if (!C || !e) return;
-    const k = CHIPS[C.c], i = C.lv - 1, N = CHIP_N[k];
+    const k = CHIPS[C.c], N = CHIP_V[k][C.gr];
     const show = g.t - (t.cfx || -9) > .2; if (show) t.cfx = g.t;
     if (k === 'exec') {
-      if (!e.dead && e.hp <= e.max * (e.boss ? N.boss[i] : N.thr[i])) {
+      if (!e.dead && e.hp <= e.max * (e.boss ? N.boss : N.thr)) {
         t.dmg += Math.max(0, e.hp); e.lo = t.owner; e.hp = 0; ev('chip', { k, x: e.x, y: e.y }); kill(e, t);
       }
       return;
     }
-    const d = amt * N.f[i], hit = tmp3; hit.length = 0;
+    const d = amt * N.f, R = CHIP_R[k], hit = tmp3; hit.length = 0;
     if (k === 'pierce') {
       // 관통: 맞은 적을 뚫고 길 위 줄지어 선 적들까지 (가까운 순서)
       const d0 = e.dist;
       for (const q of g.enemies) {
         if (q === e || q.dead || q.y < 0 || q.y > ROWS) continue;
-        const a = Math.abs(q.dist - d0); if (a <= N.len) { q._a = a; hit.push(q); }
+        const a = Math.abs(q.dist - d0); if (a <= R) { q._a = a; hit.push(q); }
       }
-      hit.sort((a, b) => a._a - b._a); hit.length = Math.min(hit.length, N.n[i]);
+      hit.sort((a, b) => a._a - b._a); hit.length = Math.min(hit.length, N.n);
       for (const q of hit) hurt(q, d, null, t, 1);
       if (show && hit.length) { hit.sort((a, b) => a.dist - b.dist); ev('chip', { k, pts: [{ x: hx, y: hy }, ...hit.map(q => ({ x: q.x, y: q.y }))] }); }
     } else if (k === 'rico') {
       const pts = [{ x: hx, y: hy }]; let cx = hx, cy = hy; const used = new Set([e]);
-      for (let b = 0; b < N.n[i]; b++) {
-        let nb = null, nd = N.r * N.r;
+      for (let b = 0; b < N.n; b++) {
+        let nb = null, nd = R * R;
         for (const q of g.enemies) { if (q.dead || used.has(q) || q.y < 0 || q.y > ROWS) continue; const dx = q.x - cx, dy = q.y - cy, z = dx * dx + dy * dy; if (z < nd) { nd = z; nb = q; } }
         if (!nb) break;
         used.add(nb); pts.push({ x: nb.x, y: nb.y }); hurt(nb, d, null, t, 1); cx = nb.x; cy = nb.y;
       }
       if (show && pts.length > 1) ev('chip', { k, pts });
     } else if (k === 'split') {
-      const R2 = N.r * N.r;
+      const R2 = R * R;
       for (const q of g.enemies) { if (q === e || q.dead || q.y < 0 || q.y > ROWS) continue; const dx = q.x - hx, dy = q.y - hy, z = dx * dx + dy * dy; if (z <= R2) { q._a = z; hit.push(q); } }
-      hit.sort((a, b) => a._a - b._a); hit.length = Math.min(hit.length, N.n[i]);
+      hit.sort((a, b) => a._a - b._a); hit.length = Math.min(hit.length, N.n);
       for (const q of hit) hurt(q, d, null, t, 1);
-      if (show) ev('chip', { k, x: hx, y: hy, n: N.n[i], pts: hit.map(q => ({ x: q.x, y: q.y })) });
+      if (show) ev('chip', { k, x: hx, y: hy, n: N.n, pts: hit.map(q => ({ x: q.x, y: q.y })) });
     }
     hit.length = 0;
   }
@@ -819,7 +950,7 @@ function createGame(seed, diff, opts) {
           const was = t.state;
           if (t.pend) { if (t.pend.lv) t.lv = t.pend.lv; if (t.pend.evo != null) { t.evo = t.pend.evo; t.et = 1; } if (t.pend.et) t.et = t.pend.et; t.pend = null; }
           t.state = 'ready'; dirty(); t.cd = .2;
-          ev('done', { t, was });
+          ev('done', t.et >= 3 && was === 'upgrade' ? { t, was, my: 1 } : { t, was });
           if (g.phase === 'prep') { g.phase = 'countdown'; g.timer = CFG.firstDelay; ev('firstReady'); }
         }
         continue;
@@ -830,6 +961,7 @@ function createGame(seed, diff, opts) {
         const s = g.stats(t);
         if (fire(t, s)) t.cd += 1 / s.rate; else t.cd = 0;
       }
+      if (t.et >= 3 && (t.mcd = (t.mcd || 0) - STEP) <= 0) t.mcd = mythSkill(t, g.stats(t)) ? MYTH_CFG.cd : .5;
     }
     // 적
     for (const e of g.enemies) {
@@ -882,6 +1014,6 @@ function createGame(seed, diff, opts) {
   return g;
 }
 
-const API = { AWAKEN, CARD, CARDS, CARD_CFG, CHIP, CHIPS, CHIP_N, FEAT, STEP, MAP, BIG, COLS, ROWS, CFG, DIFF, DIFFS, SKILL, SKILLS, ENEMY, TOWER, TYPES, UPG, EVO, GLOBAL, TARGETS, PATH, DECOR, DECOR_SET, BUILDABLE, posAt, waveInfo, statsOf, createGame };
+const API = { AWAKEN, CARD, CARDS, CARD_CFG, CHIP, CHIPS, CHIP_GR, CHIP_X, CHIP_V, chipPack, chipUnpack, chipOdds, MYTH, MYTH_CFG, FEAT, STEP, MAP, BIG, COLS, ROWS, CFG, DIFF, DIFFS, SKILL, SKILLS, ENEMY, TOWER, TYPES, UPG, EVO, GLOBAL, TARGETS, PATH, DECOR, DECOR_SET, BUILDABLE, posAt, waveInfo, statsOf, createGame };
 root.TDLogic = API;
 })(typeof window !== 'undefined' ? window : globalThis);

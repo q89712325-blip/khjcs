@@ -1,6 +1,6 @@
 # mpcards.py 'more' 단계: 칩(친구가 자기 탑에 장착) · 각성 동기화
 H.evaluate("""(() => { const g = __td.g(); const t = g.towers.find(t => t.owner === 1 && t.type === 'magic' && t.r > 6 && t.r < 18 && t.c > 4 && t.c < 18);
-  t.lv = 3; t.state = 'ready'; t.pend = null; g.pl[1].inv.length = 0; g.pl[1].inv.push({ k: 'chip', c: 1, n: 1 }); window.__tid = t.id; })()""")
+  t.lv = 3; t.state = 'ready'; t.pend = null; g.pl[1].inv.length = 0; g.pl[1].inv.push({ k: 'chip', v: 64 }); window.__tid = t.id; })()""")
 G.wait_for_timeout(900)
 tid = H.evaluate('window.__tid')
 print('guest inv (chip)', G.inner_text('#inv').replace('\n', ' / '))
