@@ -2035,6 +2035,12 @@ function handleEvents() {
         addFx({ k: 'ring', x, y, max: .7, col: ch ? chipCol(ch.gr) : e.k === 'accel' ? '#ff7043' : '#7dff8a' });
         addText(x, y - .3, e.k === 'free' ? '⬆️ 무료!' : e.k === 'accel' ? '🔥 각성 가속!' : `${chipName(ch, false)}${e.up ? ' 등급 UP!' : ' 칩!'}`, mineEv(e) ? (ch ? chipCol(ch.gr) : '#a5ff8a') : OWN_COL[e.o], 1.1);
         sfx(ch && (e.up || ch.gr >= 4) ? 'jackpot' : 'done'); cmdSig = ''; popSig = ''; invSig = ''; break; }
+      case 'box': {
+        const ch = L.chipUnpack(e.chip);
+        addFx({ k: 'ring', x: e.x, y: e.y, max: 1.2, col: chipCol(ch.gr) });
+        if (e.o === me) { banner(`👑 전설 상자! → ${chipName(ch)} 칩`, '오른쪽 위 아이템을 눌러 내 탑에 쓰세요', false, 2.4); sfx('jackpot'); invSig = ''; }
+        else addText(midX(), midY() + 1, `${OWN_NAME[e.o]}: 👑 전설 상자 → ${chipName(ch)} 칩`, OWN_COL[e.o], .9);
+        break; }
       case 'rs': if (mineEv(e)) { banner(`${SKILL[e.k].icon} ${SKILL[e.k].name} 대기시간 끝!`, '바로 쓸 수 있어요', false, 1.5); sfx('jackpot'); } break;
       case 'won': gameOver(true); sfx('win'); break;
       case 'lost': gameOver(false); sfx('lose'); break;
@@ -2505,7 +2511,7 @@ function cardInfo(c) {
   else if (c.k === 'free') d = `내 탑 하나<br><b>공짜로 한 단계</b><br>강화`;
   else if (c.k === 'accel') d = `내 탑 하나<br>각성 진행<br><b>+${Math.round(L.CARD_CFG.accel * 100)}%</b>`;
   else if (c.k === 'chip') { const ch = L.chipUnpack(c.v), H = L.CHIP[L.CHIPS[ch.c]]; ic = H.icon; d = `${H.desc}${ch.x >= 0 ? `<br><b>+${L.CHIP_X[ch.x]}</b>` : `<br>세기 <b>×${L.CHIP_GR[ch.gr].mul}</b>`}`; }
-  else if (c.k === 'chest') d = `골드 또는 칩!<br><b>꽝 없음</b>`;
+  else if (c.k === 'chest') d = `등급별 칩 1개!<br><b>꽝 없음</b>`;
   return { ic, nm: c.k === 'chip' ? L.CHIP[L.CHIPS[L.chipUnpack(c.v).c]].name + ' 칩' : c.k === 'extra' ? '스킬 추가' : C.name, d };
 }
 let cardSig = '';

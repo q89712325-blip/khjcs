@@ -126,7 +126,7 @@ async function join(code, cb) {
 
 // ===== 화면 상태 만들기 (방장) =====
 // 효과용 사건: 탑 같은 큰 객체 대신 번호만, 좌표는 소수 둘째 자리까지
-const KEEP = new Set(['kill', 'boom', 'pulse', 'chain', 'strike', 'quake', 'flame', 'mine', 'place', 'work', 'done', 'sold', 'leak', 'boss', 'wave', 'clear', 'bonus', 'firstReady', 'skill', 'shot', 'global', 'hit', 'won', 'lost', 'cards', 'card', 'item', 'rs', 'chip', 'awaken', 'myth', 'mys', 'prime', 'poo']);
+const KEEP = new Set(['kill', 'boom', 'pulse', 'chain', 'strike', 'quake', 'flame', 'mine', 'place', 'work', 'done', 'sold', 'leak', 'boss', 'wave', 'clear', 'bonus', 'firstReady', 'skill', 'shot', 'global', 'hit', 'won', 'lost', 'cards', 'card', 'item', 'rs', 'box', 'chip', 'awaken', 'myth', 'mys', 'prime', 'poo']);
 function packEvent(e) {
   if (!KEEP.has(e.type)) return null;
   const o = {};

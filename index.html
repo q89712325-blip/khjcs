@@ -488,7 +488,7 @@ const CARD = {
   chest: { icon:'🎁', name:'보물 상자',   w:3 },
 };
 const CARDS = ['gold','chip','reset','extra','heal','free','accel','glob','chest'];
-const CARD_CFG = { every: 5, time: 20, breakAfter: 10, maxRs: 2, extraWaves: 5, healMax: 30, accel: .4 };
+const CARD_CFG = { every: 5, time: 20, breakAfter: 10, maxRs: 2, extraWaves: 5, healMax: 30, accel: .4, bossBox: .3 };   // bossBox: 보스를 잡으면 사람마다 30% 확률로 전설 상자
 // 발사체 칩 (카드로만 얻음, 공격 탑 3단계 이상, 탑당 1칸, 같은 칩이면 Lv↑ 최대 3)
 const CHIP = {
   pierce: { name:'관통', icon:'🗡️', col:'#4dd0e1', desc:'적을 뚫고 뒤의 적까지 타격' },
@@ -827,7 +827,7 @@ function createGame(seed, diff, opts) {
   const own = (o, f) => g.towers.some(t => t.owner === o && f(t));
   function cardOk(k, o) {
     const p = P(o);
-    if (k === 'chip') return own(o, g.chipOk);
+    if (k === 'chip' || k === 'chest') return own(o, g.chipOk);
     if (k === 'accel') return own(o, g.accelOk);
     if (k === 'reset') return p.rs < CARD_CFG.maxRs;
     if (k === 'heal') return g.lives < CARD_CFG.healMax;
@@ -844,8 +844,10 @@ function createGame(seed, diff, opts) {
     return { k, r: k === 'chest' ? 2 : k === 'free' ? 0 : 1, v: 0 };
   }
   // 칩 뽑기: 등급은 웨이브별 확률, 신화면 추가 옵션 하나 무작위
-  function rollChip() {
-    const R = g.crnd, odds = chipOdds(g.wave), c = (R() * CHIPS.length) | 0;
+  // box: 전설 상자 — 전설·신화 확률 2배, 늘어난 만큼 일반에서 뺌
+  function rollChip(box) {
+    const R = cr(), odds = chipOdds(g.wave), c = (R() * CHIPS.length) | 0;
+    if (box) { odds[0] -= odds[4] + odds[5]; odds[4] *= 2; odds[5] *= 2; }
     let x = R() * 100, gr = 0;
     for (; gr < 5; gr++) { x -= odds[gr]; if (x < 0) break; }
     return chipPack(c, gr, gr === 5 ? (R() * CHIP_X.length) | 0 : -1);
@@ -860,8 +862,9 @@ function createGame(seed, diff, opts) {
     }
     return hand;
   }
+  function cr() { if (!g.crnd) g.crnd = mulberry32((rnd() * 4294967296) | 0); return g.crnd; }
   function startCards() {
-    if (!g.crnd) g.crnd = mulberry32((rnd() * 4294967296) | 0);
+    cr();
     g.phase = 'cards'; g.timer = CARD_CFG.time;
     g.cards = { hand: g.pl.map((p, o) => dealHand(o)), pick: g.pl.map(() => -1) };
     ev('cards', { w: g.wave });
@@ -888,9 +891,8 @@ function createGame(seed, diff, opts) {
     else if (c.k === 'accel') p.inv.push({ k: 'accel' });
     else if (c.k === 'chip') p.inv.push({ k: 'chip', v: c.v });
     else if (c.k === 'chest') {
-      // 보물 상자: 칩을 끼울 탑이 있으면 반반, 없으면 골드 (꽝 없음)
-      if (own(o, g.chipOk) && g.crnd() < .5) { const v = rollChip(); p.inv.push({ k: 'chip', v }); out.chip = v; }
-      else { const v = Math.round((80 + 20 * g.wave) / 5) * 5; p.gold += v; out.gold = v; }
+      // 보물 상자: 항상 칩 1개 (등급은 칩 카드와 같은 확률)
+      const v = rollChip(); p.inv.push({ k: 'chip', v }); out.chip = v;
     }
     ev('card', out);
     if (C.pick.every(x => x >= 0)) endCards();
@@ -1133,6 +1135,10 @@ function createGame(seed, diff, opts) {
     p.gold += bt ? mine : gold; g.kills++; p.kills++; if (src) { src.kills++; aw(src, 'kills', 1); }
     if (bt) aw(bt, 'gold', gold - mine);
     ev('kill', { x: e.x, y: e.y, gold, boss: e.boss, etype: e.type, o });
+    // 협동: 보스를 잡으면 두 사람이 각자 확률로 전설 상자 (바로 열려 칩이 아이템 칸에)
+    if (g.mp && e.boss && FEAT.chip) for (let q = 0; q < g.pl.length; q++) if (cr()() < CARD_CFG.bossBox) {
+      const v = rollChip(true); P(q).inv.push({ k: 'chip', v }); ev('box', { o: q, chip: v, x: e.x, y: e.y });
+    }
   }
   function poison(e, s) {
     if (e.dead) return;
@@ -1514,7 +1520,7 @@ async function join(code, cb) {
 
 // ===== 화면 상태 만들기 (방장) =====
 // 효과용 사건: 탑 같은 큰 객체 대신 번호만, 좌표는 소수 둘째 자리까지
-const KEEP = new Set(['kill', 'boom', 'pulse', 'chain', 'strike', 'quake', 'flame', 'mine', 'place', 'work', 'done', 'sold', 'leak', 'boss', 'wave', 'clear', 'bonus', 'firstReady', 'skill', 'shot', 'global', 'hit', 'won', 'lost', 'cards', 'card', 'item', 'rs', 'chip', 'awaken', 'myth', 'mys', 'prime', 'poo']);
+const KEEP = new Set(['kill', 'boom', 'pulse', 'chain', 'strike', 'quake', 'flame', 'mine', 'place', 'work', 'done', 'sold', 'leak', 'boss', 'wave', 'clear', 'bonus', 'firstReady', 'skill', 'shot', 'global', 'hit', 'won', 'lost', 'cards', 'card', 'item', 'rs', 'box', 'chip', 'awaken', 'myth', 'mys', 'prime', 'poo']);
 function packEvent(e) {
   if (!KEEP.has(e.type)) return null;
   const o = {};
@@ -3690,6 +3696,12 @@ function handleEvents() {
         addFx({ k: 'ring', x, y, max: .7, col: ch ? chipCol(ch.gr) : e.k === 'accel' ? '#ff7043' : '#7dff8a' });
         addText(x, y - .3, e.k === 'free' ? '⬆️ 무료!' : e.k === 'accel' ? '🔥 각성 가속!' : `${chipName(ch, false)}${e.up ? ' 등급 UP!' : ' 칩!'}`, mineEv(e) ? (ch ? chipCol(ch.gr) : '#a5ff8a') : OWN_COL[e.o], 1.1);
         sfx(ch && (e.up || ch.gr >= 4) ? 'jackpot' : 'done'); cmdSig = ''; popSig = ''; invSig = ''; break; }
+      case 'box': {
+        const ch = L.chipUnpack(e.chip);
+        addFx({ k: 'ring', x: e.x, y: e.y, max: 1.2, col: chipCol(ch.gr) });
+        if (e.o === me) { banner(`👑 전설 상자! → ${chipName(ch)} 칩`, '오른쪽 위 아이템을 눌러 내 탑에 쓰세요', false, 2.4); sfx('jackpot'); invSig = ''; }
+        else addText(midX(), midY() + 1, `${OWN_NAME[e.o]}: 👑 전설 상자 → ${chipName(ch)} 칩`, OWN_COL[e.o], .9);
+        break; }
       case 'rs': if (mineEv(e)) { banner(`${SKILL[e.k].icon} ${SKILL[e.k].name} 대기시간 끝!`, '바로 쓸 수 있어요', false, 1.5); sfx('jackpot'); } break;
       case 'won': gameOver(true); sfx('win'); break;
       case 'lost': gameOver(false); sfx('lose'); break;
@@ -4160,7 +4172,7 @@ function cardInfo(c) {
   else if (c.k === 'free') d = `내 탑 하나<br><b>공짜로 한 단계</b><br>강화`;
   else if (c.k === 'accel') d = `내 탑 하나<br>각성 진행<br><b>+${Math.round(L.CARD_CFG.accel * 100)}%</b>`;
   else if (c.k === 'chip') { const ch = L.chipUnpack(c.v), H = L.CHIP[L.CHIPS[ch.c]]; ic = H.icon; d = `${H.desc}${ch.x >= 0 ? `<br><b>+${L.CHIP_X[ch.x]}</b>` : `<br>세기 <b>×${L.CHIP_GR[ch.gr].mul}</b>`}`; }
-  else if (c.k === 'chest') d = `골드 또는 칩!<br><b>꽝 없음</b>`;
+  else if (c.k === 'chest') d = `등급별 칩 1개!<br><b>꽝 없음</b>`;
   return { ic, nm: c.k === 'chip' ? L.CHIP[L.CHIPS[L.chipUnpack(c.v).c]].name + ' 칩' : c.k === 'extra' ? '스킬 추가' : C.name, d };
 }
 let cardSig = '';
